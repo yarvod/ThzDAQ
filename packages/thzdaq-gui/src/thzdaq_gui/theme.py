@@ -206,14 +206,18 @@ def palette() -> QPalette:
 
 
 def apply(app: QApplication) -> None:
-    app.setStyle("Fusion")
+    from thzdaq_gui import wheel
+
+    wheel.install(app, "Fusion")  # the wheel turns a field only once focused
     app.setPalette(palette())
     option = QStyleOptionSpinBox()
     option.frame = True
     # Qt adds the native spin-box frame as well as the stylesheet's border;
     # its size varies by platform, even with Fusion.
     frame = (
-        app.style().sizeFromContents(QStyle.CT_SpinBox, option, QSize(0, 0)).height()
+        app.style()
+        .sizeFromContents(QStyle.CT_SpinBox, option, QSize(0, 0), None)
+        .height()
     )
     app.setStyleSheet(STYLE.replace("$spin_height", str(FIELD_HEIGHT + 6 - frame)))
     pg.setConfigOptions(antialias=True, background=PLOT_BACKGROUND, foreground=TEXT)
@@ -223,9 +227,6 @@ def apply(app: QApplication) -> None:
     # frees them at its exit, after the application, and a QIcon freed then
     # crashes it (SIGBUS in the destructor). They go while the application lives.
     app.aboutToQuit.connect(qta.reset_cache)
-    from thzdaq_gui import wheel
-
-    wheel.install(app)
 
 
 def dock_style_sheet() -> str:

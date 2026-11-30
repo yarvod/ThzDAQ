@@ -566,9 +566,8 @@ def test_the_dock_wraps_long_words_and_attaches_what_is_pasted(assistant, model,
     widget.tick()
     content = model.asked[0]["messages"][-1]["content"]
     assert content[1]["type"] == "image_url"
-    messages = widget.scroll.widget()
-    assert messages.minimumSizeHint().width() <= 320
-    assert not widget.scroll.horizontalScrollBar().isVisible()
+    assert all(w.minimumSizeHint().width() <= 320 for w in widget.messages.widgets())
+    assert not widget.messages.horizontalScrollBar().isVisible()
     (card,) = widget.findChildren(CallCard)
     card.set_expanded(True)
     assert card.minimumSizeHint().width() <= 320
@@ -769,6 +768,72 @@ def test_what_is_sent_during_a_turn_is_queued_to_the_chat_and_joins(fake, app):
     assert chat.stopped == 1  # what waited in the chat is dropped
 
 
+def test_a_long_kept_chat_makes_only_what_is_in_sight(fake, app, monkeypatch):
+    """A kept chat of many turns opens with the widgets of its newest items
+    alone, at its end; older ones are made as they scroll into sight, what
+    is in sight staying put; a new width lays out only what is in sight, and
+    what comes at the end stays in sight only while the person reads there."""
+    from thzdaq_gui.docks import assistant as dock
+
+    chat, assistant = fake
+    made = []
+    item_widget = dock.item_widget
+    monkeypatch.setattr(
+        dock,
+        "item_widget",
+        lambda item, answer, opener: made.append(item)
+        or item_widget(item, answer, opener),
+    )
+    widget = dock.AssistantWidget(assistant)
+    widget.resize(400, 500)
+    widget.show()
+    chat.kept = [Kept("k", "Long", time.time(), assistant.session.workspace.folder)]
+    assistant.find_chats()
+    app.processEvents()  # listed
+    assistant.open_chat("k")
+    for turn in range(200):
+        chat.replay.began(Said(f"question {turn}"))
+        chat.replay.called(Call(f"c{turn}", "read_device", {"ref": "sis_bias_1"}))
+        chat.replay.answered(f"c{turn}", "0 V", False)
+        chat.replay.text(f"answer {turn}\n\n" + "words " * (turn % 7 * 40))
+        chat.replay.ended(Outcome.ANSWERED, "", 1.0)
+    chat.replay.opened()
+    app.processEvents()  # taken
+    app.processEvents()  # its rows laid out
+    items, messages = assistant.items, widget.messages
+    bar = messages.verticalScrollBar()
+    assert messages.count() == len(items) == 800
+    assert 0 < len(made) < 20 and made[-1] is items[-1]  # the newest
+    assert messages.widget(0) is None and bar.value() == bar.maximum() > 0
+
+    newest = messages.widget(len(items) - 1)
+    bar.setValue(bar.maximum() // 2)  # into the middle
+    half = messages.viewport().height() // 2
+    for _ in range(6):  # up: rows above made, what is in sight stays put
+        row = next(w for w in messages.widgets() if w.isVisible() and w.y() >= 0)
+        at = row.y()
+        bar.setValue(bar.value() - half)
+        assert row.y() == at + half
+    bar.setValue(0)
+    assert messages.widget(0).isVisible() and not newest.isVisible()
+    assert messages.widget(len(items) - 40) is None  # never in sight
+    first, laid = messages.widget(0), newest.width()
+    widget.resize(360, 500)
+    assert first.width() == messages.viewport().width() - 8 < laid
+    assert newest.width() == laid  # laid out again once in sight
+
+    assistant.send("and now?")  # the person reads the oldest meanwhile
+    chat.turn.text("Now this.")
+    app.processEvents()
+    app.processEvents()
+    assert bar.value() == 0 and messages.widget(len(assistant.items) - 1) is None
+    widget.send("go on")  # to the end
+    app.processEvents()
+    assert bar.value() == bar.maximum()
+    assert messages.widget(len(assistant.items) - 1).isVisible()
+    widget.close()
+
+
 def test_each_mode_is_a_chat_of_its_own_shown_anew_whole(
     session, providers, instructions, app, monkeypatch
 ):
@@ -779,15 +844,18 @@ def test_each_mode_is_a_chat_of_its_own_shown_anew_whole(
         session, providers, instructions, CodexSettingsModel(), [first, second]
     )
     widget = dock.AssistantWidget(assistant)
+    widget.resize(400, 600)
+    widget.show()
     tabs = widget.modeTabs
     assert [tabs.tabText(i) for i in range(tabs.count())] == ["First", "Second"]
     assistant.send("to the first")
     first.turn.text("First answers.")
     first.turn.ended(Outcome.ANSWERED, "")
-    app.processEvents()
-    assert len(widget.shown) == len(assistant.items) == 3
+    app.processEvents()  # taken
+    app.processEvents()  # its rows laid out
+    assert len(widget.messages.widgets()) == len(assistant.items) == 3
     tabs.setCurrentIndex(1)
-    assert assistant.mode.chat is second and not widget.shown
+    assert assistant.mode.chat is second and not widget.messages.count()
     assistant.send("to the second")
     assert second.started == [Said("to the second")]
     assert first.started == [Said("to the first")]
@@ -801,14 +869,16 @@ def test_each_mode_is_a_chat_of_its_own_shown_anew_whole(
         or item_widget(item, answer, opener),
     )
     tabs.setCurrentIndex(0)
+    app.processEvents()  # made in sight
     assert made == assistant.items  # a widget per item, once
-    assert len(widget.shown) == 3 and widget.stopButton.isHidden()
+    assert widget.messages.count() == 3 and widget.stopButton.isHidden()
     second.turn.text("Second answers.")  # its mode is not shown
     app.processEvents()
-    assert len(widget.shown) == 3 and len(made) == 3
+    assert len(widget.messages.widgets()) == 3 and len(made) == 3
     tabs.setCurrentIndex(1)
+    app.processEvents()
     assert [i.kind for i in assistant.items] == [Kind.PERSON, Kind.ANSWER]
-    assert widget.shown[1].label.text() == "Second answers."
+    assert widget.messages.widget(1).label.text() == "Second answers."
     assert not widget.stopButton.isHidden()
     assistant.close()
     widget.close()

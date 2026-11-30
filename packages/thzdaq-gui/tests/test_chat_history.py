@@ -433,12 +433,15 @@ def test_the_history_page_searches_opens_goes_back_and_renames(
         Kept("k1", "Bias sweep", now - 2 * 86400 - 5, folder),
     ]
     widget = AssistantWidget(assistant)
+    widget.resize(400, 600)
+    widget.show()
     assert chat.listed == [folder]  # as the mode was first shown
     assistant.send("hello")
     chat.turn.text("Hi.")
     chat.turn.ended(Outcome.ANSWERED, "")
-    app.processEvents()
-    shown = list(widget.shown)
+    app.processEvents()  # taken
+    app.processEvents()  # its rows laid out
+    shown = widget.messages.widgets()
     page = widget.historyPage
 
     def rows():
@@ -468,19 +471,19 @@ def test_the_history_page_searches_opens_goes_back_and_renames(
 
     widget.historyButton.click()  # back to the chat, as it was
     assert widget.pages.currentWidget() is widget.chatPage
-    assert widget.shown == shown and all(w.parent() for w in shown)
+    assert widget.messages.widgets() == shown and all(w.parent() for w in shown)
 
     widget.historyButton.click()
     page.list.itemClicked.emit(page.list.topLevelItem(0), 0)
     assert widget.pages.currentWidget() is widget.chatPage
     assert not widget.historyButton.isChecked()
-    assert chat.shown == chat.kept[0] and not widget.shown
+    assert chat.shown == chat.kept[0] and not widget.messages.count()
     chat.replay.began(Said("plot it"))
     chat.replay.text("Here.")
     chat.replay.ended(Outcome.ANSWERED, "", 1.0)
     chat.replay.opened()
     app.processEvents()
-    bubbles = [w for w in widget.shown if isinstance(w, Bubble)]
+    bubbles = [w for w in widget.messages.widgets() if isinstance(w, Bubble)]
     assert [b.label.text() for b in bubbles] == ["plot it", "Here."]
     widget.historyButton.click()
     app.processEvents()

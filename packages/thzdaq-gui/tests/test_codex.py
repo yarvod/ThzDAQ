@@ -217,6 +217,8 @@ def test_stop_cancels_the_turn_and_the_next_goes_after_it(assistant, agent, wait
 def test_a_question_is_a_card_whose_answer_goes_back_to_codex(assistant, agent, wait):
     fake = agent()
     widget = AssistantWidget(assistant)
+    widget.resize(400, 600)
+    widget.show()
     assistant.send("permission")
     wait(lambda: any(item.kind is Kind.PERMISSION for item in assistant.items))
     asked = last(assistant, Kind.PERMISSION)
@@ -244,6 +246,8 @@ def test_a_question_is_a_card_whose_answer_goes_back_to_codex(assistant, agent, 
 def test_a_stopped_turn_answers_its_question_cancelled(assistant, agent, wait):
     fake = agent()
     widget = AssistantWidget(assistant)
+    widget.resize(400, 600)
+    widget.show()
     assistant.send("permission")
     wait(lambda: any(item.kind is Kind.PERMISSION for item in assistant.items))
     assistant.stop()
@@ -530,9 +534,8 @@ def test_a_permission_card_shows_what_is_asked_within_a_narrow_dock(
             Inputs((("ref", "sis_bias_1"), ("key", "voltage_set"), ("value", "2 mV"))),
         )
         assert texts == ["ref: sis_bias_1\nkey: voltage_set\nvalue: 2 mV"]
-    messages = widget.scroll.widget()
-    assert messages.minimumSizeHint().width() <= 320
-    assert not widget.scroll.horizontalScrollBar().isVisible()
+    assert all(w.minimumSizeHint().width() <= 320 for w in widget.messages.widgets())
+    assert not widget.messages.horizontalScrollBar().isVisible()
     assert card.width() <= 320 and card.details.height() <= DETAILS
     for button in card.buttons.values():  # in rows, none past the card
         assert button.geometry().right() < card.choices.width()
@@ -907,7 +910,8 @@ def test_an_image_codex_links_in_the_persons_words_comes_back_attached(
     assert first.text == "look\n\nAttached image pasted.png"
     assert [(a.data, a.mime) for a in first.attachments] == [(png(4, 1), "image/png")]
     assert second.text == "and this" and second.attachments == ()
-    bubble = next(w for w in widget.shown if isinstance(w, Bubble))
+    wait(lambda: widget.messages.widgets())  # made in sight
+    bubble = next(w for w in widget.messages.widgets() if isinstance(w, Bubble))
     assert (
         bubble.label.text() == first.text and "base64" not in bubble.label.view.text()
     )

@@ -5,7 +5,9 @@ the workspace, chat_history.py), New chat and the settings; the messages
 of a tool shown by its beginning, Show more unfolds it; what the model
 thought and each tool call a card folded to its line; what an agent asks
 before it acts, a card with what it would act on and a button per answer it
-offers, permission.py); what the turn does now and for how long; the input with what
+offers, permission.py), each made as it comes in sight (chat_list.py: a long
+chat costs the window what is in sight); what the turn does now and for how
+long; the input with what
 is attached (files, images; Ctrl+V and dropping too), and under it the bar
 (chat_bar.py): the mode's model and its effort, what its agent may do
 without asking, attach, a ring of how much of the context the chat fills
@@ -37,6 +39,7 @@ from PySide6.QtWidgets import (
 
 from thzdaq_gui import theme
 from thzdaq_gui.assistant.attachments import Attachment, AttachmentError, Kind as Given
+from thzdaq_gui.chat_list import ChatList
 from thzdaq_gui.chat_widgets import (
     Chip,
     ElidedLabel,
@@ -344,7 +347,6 @@ class AssistantWidget(QWidget):
     def __init__(self, model: AssistantModel, parent=None):
         super().__init__(parent)
         self.model = model
-        self.shown: List[QWidget] = []  # a widget per item of the mode shown
         self.attached: List[Attachment] = []  # for the next message
         self.opener = Opener(model.session.folders, self)  # images, files
 
@@ -377,22 +379,9 @@ class AssistantWidget(QWidget):
         for button in (self.historyButton, self.newButton, self.settingsButton):
             top.addWidget(button)
 
-        self.column = QVBoxLayout()
-        self.column.setContentsMargins(4, 4, 4, 4)
-        self.column.setSpacing(6)
-        self.column.addStretch()
-        messages = QWidget()
-        messages.setLayout(self.column)
-        messages.setMinimumWidth(0)
-        self.scroll = QScrollArea()
-        self.scroll.setWidgetResizable(True)
-        self.scroll.setWidget(messages)
-        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.scroll.setMinimumWidth(0)
-        bar = self.scroll.verticalScrollBar()
-        bar.rangeChanged.connect(self._grown)
-        bar.valueChanged.connect(self._followed)
-        self._follow = True  # at the bottom: new messages stay in sight
+        # The messages of the mode shown, a widget per item made in sight;
+        # at the end, new ones stay in sight
+        self.messages = ChatList(self._made)
 
         # What the turn does now
         self.spinner = QToolButton()
@@ -461,7 +450,7 @@ class AssistantWidget(QWidget):
         page = QVBoxLayout(self.chatPage)
         page.setContentsMargins(0, 0, 0, 0)
         page.setSpacing(4)
-        page.addWidget(self.scroll, 1)
+        page.addWidget(self.messages, 1)
         page.addWidget(self.status)
         page.addWidget(self.attachments)
         page.addWidget(self.input)
@@ -497,14 +486,14 @@ class AssistantWidget(QWidget):
         return button
 
     def show_mode(self) -> None:
-        """The mode shown, all of it anew: its messages (a widget each), its
-        turn, its tokens and its models; its chats kept, while History is
-        down. Its chat gets ready (once)."""
+        """The mode shown, all of it anew: its messages (a widget each, made
+        in sight), its turn, its tokens and its models; its chats kept, while
+        History is down. Its chat gets ready (once)."""
         self.modeTabs.setCurrentIndex(self.model.modes.index(self.model.mode))
         if self.historyButton.isChecked():
             self.model.find_chats()
         self.clear()
-        self._follow = True
+        self.messages.follow()
         for index in range(len(self.model.items)):
             self.add(index)
         self.show_busy(self.model.busy())
@@ -536,7 +525,7 @@ class AssistantWidget(QWidget):
         self.phaseLabel.setVisible(bool(phase))
         thinking = model.thinking()
         if thinking is not None:
-            self.shown[thinking].show_item(model.items[thinking])
+            self.change(thinking)
 
     def show_usage(self) -> None:
         self.ring.show_usage()
@@ -590,7 +579,7 @@ class AssistantWidget(QWidget):
         self.input.clear()
         attached, self.attached = list(self.attached), []
         self._clear_attached()
-        self._follow = True
+        self.messages.follow()
         self.model.send(text, attached)
 
     def edit(self) -> None:
@@ -611,7 +600,7 @@ class AssistantWidget(QWidget):
 
     def open_chat(self, id: str) -> None:
         self.historyButton.setChecked(False)
-        self._follow = True
+        self.messages.follow()
         self.model.open_chat(id)
 
     def new_chat(self) -> None:
@@ -619,26 +608,22 @@ class AssistantWidget(QWidget):
         self.model.new_chat()
 
     def add(self, index: int) -> None:
-        widget = item_widget(
+        """An item's row; its widget is made as it comes in sight."""
+        self.messages.append(self.model.items[index].kind)
+
+    def _made(self, index: int) -> QWidget:
+        return item_widget(
             self.model.items[index],
             lambda option: self.model.answer(index, option),
             self.opener,
         )
-        self.shown.append(widget)
-        self.column.insertWidget(self.column.count() - 1, widget)
 
     def change(self, index: int) -> None:
-        self.shown[index].show_item(self.model.items[index])
+        """An item changed: its widget, once made (one made later shows the
+        item as it is then)."""
+        widget = self.messages.widget(index)
+        if widget is not None:
+            widget.show_item(self.model.items[index])
 
     def clear(self) -> None:
-        for widget in self.shown:
-            widget.deleteLater()
-        self.shown.clear()
-
-    def _grown(self, low: int, high: int) -> None:
-        """New messages stay in sight while the person reads the newest."""
-        if self._follow:
-            self.scroll.verticalScrollBar().setValue(high)
-
-    def _followed(self, value: int) -> None:
-        self._follow = value >= self.scroll.verticalScrollBar().maximum() - 4
+        self.messages.clear()

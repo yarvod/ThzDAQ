@@ -382,7 +382,7 @@ def test_a_sent_message_with_chips_and_an_image_answer_in_a_narrow_dock(
     (shown,) = widget.findChildren(ImageItem)
     wait(lambda: shown.image() is not None)
     assert shown.shown(shown.width()).width() <= shown.width() <= 320
-    assert not widget.scroll.horizontalScrollBar().isVisible()
+    assert not widget.messages.horizontalScrollBar().isVisible()
     shot(widget, "assistant_image_answer")
     file_chip, image_chip = widget.findChildren(Chip)
     QTest.mouseClick(file_chip, Qt.LeftButton, pos=QPoint(4, 4))
