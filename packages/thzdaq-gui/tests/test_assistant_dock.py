@@ -810,7 +810,9 @@ def test_a_long_kept_chat_makes_only_what_is_in_sight(fake, app, monkeypatch):
     bar.setValue(bar.maximum() // 2)  # into the middle
     half = messages.viewport().height() // 2
     for _ in range(6):  # up: rows above made, what is in sight stays put
-        row = next(w for w in messages.widgets() if w.isVisible() and w.y() >= 0)
+        # The row at the top: half a view lower it is still in sight, as a
+        # row near the bottom is not (it is hidden where it was)
+        row = [w for w in messages.widgets() if w.isVisible() and w.y() <= 0][-1]
         at = row.y()
         bar.setValue(bar.value() - half)
         assert row.y() == at + half
