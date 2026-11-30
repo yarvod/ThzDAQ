@@ -158,6 +158,9 @@ FINAL = ("completed", "failed")  # a tool call's status once it is over
 # codex-acp: where Codex saved an image it made (an image generation's raw
 # output), told alone when Codex kept the image's bytes
 SAVED = "savedPath"
+# An image of the person's message as Codex tells it again: a Markdown link to
+# its bytes within the words, [@image](data:image/png;base64,…)
+IMAGE_LINK = re.compile(r"\[[^\]\n]*\]\((data:image/[\w.+-]+;base64,[A-Za-z0-9+/=]*)\)")
 # Categories of a session's options: its model, how hard it thinks, its mode
 MODEL, EFFORT, POLICY = "model", "thought_level", "mode"
 # What an agent would do, by the kind of its tool call, when it gives no title
@@ -451,16 +454,22 @@ def blocks(said: Sequence[Said], images: bool) -> List[BaseModel]:
 
 
 def said_of(pieces: Sequence[Any]) -> Said:
-    """A person's message told again in pieces (user_message_chunk)."""
+    """A person's message told again in pieces (user_message_chunk): its
+    images given apart or linked within its words (IMAGE_LINK), which keep
+    no link: megabytes of base64 shown as text would hold the window."""
     words = "".join(
         piece.text for piece in pieces if isinstance(piece, TextContentBlock)
     )
-    images = tuple(
+    images = [
         Attachment.image(base64.b64decode(piece.data), mime=piece.mime_type)
         for piece in pieces
         if isinstance(piece, ImageContentBlock)
-    )
-    return Said(words, images)
+    ]
+    linked = [Attachment.of_url(link) for link in IMAGE_LINK.findall(words)]
+    if None in linked:
+        logger.warning("An image of a message told again is not base64")
+    images += [image for image in linked if image is not None]
+    return Said(IMAGE_LINK.sub("", words).strip(), tuple(images))
 
 
 def _words(content: Any) -> str:

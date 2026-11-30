@@ -143,3 +143,34 @@ def test_a_cut_line_of_text_of_many_lines_is_one_line(app):
     assert label.text() == COMMAND and label.toolTip() == COMMAND  # whole
     label.setText("short")
     assert label.text() == "short"
+
+
+def test_a_long_text_shows_its_beginning_until_it_is_unfolded(app):
+    """A text pasted whole (a file, megabytes of base64) shows its first lines
+    or letters: all of it is laid out only once the person unfolds it."""
+    from thzdaq_gui.chat_widgets import (
+        FOLDED_LETTERS,
+        FOLDED_LINES,
+        LESS,
+        MORE,
+        FoldedText,
+        excerpt,
+    )
+
+    assert excerpt("short\ntext") is None
+    assert excerpt("a\n" * FOLDED_LINES) is None  # a last line break is no more
+    lines = "\n".join(f"line {n}" for n in range(40))
+    head = "\n".join(f"line {n}" for n in range(FOLDED_LINES))
+    assert excerpt(lines) == head + " …"
+    word = "x" * 200_000
+    assert excerpt(word) == "x" * FOLDED_LETTERS + " …"
+    text = FoldedText()
+    text.show_text(word)
+    assert text.view.text() == excerpt(word) and text.text() == word
+    assert not text.more.isHidden() and text.more.text() == MORE
+    text.more.click()
+    assert text.unfolded() and text.view.text() == word and text.more.text() == LESS
+    text.more.click()
+    assert not text.unfolded() and text.view.text() == excerpt(word)
+    text.show_text("short")
+    assert text.view.text() == "short" and text.more.isHidden()

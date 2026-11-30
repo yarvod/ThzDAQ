@@ -93,11 +93,19 @@ class Attachment:
         that carries none of its own (words, an image by its address)."""
         if part.get("type") != "image_url":
             return None
-        url = part.get("image_url", {}).get("url", "")
+        return Attachment.of_url(part.get("image_url", {}).get("url", ""))
+
+    @staticmethod
+    def of_url(url: str) -> Optional["Attachment"]:
+        """The image a data: URL carries (data:<mime>;base64,…); None for
+        another address or one whose bytes are not base64."""
         mime, base64_, encoded = url[len(DATA) :].partition(BASE64)
         if not url.startswith(DATA) or not base64_:
             return None
-        return Attachment.image(base64.b64decode(encoded), mime=mime)
+        try:
+            return Attachment.image(base64.b64decode(encoded, validate=True), mime=mime)
+        except ValueError:
+            return None
 
 
 def text_of(data: bytes) -> Optional[str]:

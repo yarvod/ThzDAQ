@@ -703,7 +703,7 @@ def test_limits_are_read_as_codex_writes_them(tmp_path):
     assert limits.latest(home) == () and limits.latest(home, "none") == ()
     told = 1_800_000_000.0
     older = rollout(home, "s1", told, (30.0, 20.0), resets_in_seconds=600)
-    (primary, weekly) = limits.latest(home, "s1")
+    primary, weekly = limits.latest(home, "s1")
     assert primary == Limit(300, 30.0, told + 600, told)
     assert weekly.minutes == 10080 and weekly.left(told) == 80.0
     assert primary.left(told + 601) == 100.0  # the window started anew
@@ -873,3 +873,42 @@ def test_a_loaded_chat_shows_its_images_again(
     ]
     images = [i.image.data for i in assistant.items if i.kind is Kind.IMAGE]
     assert images == [png(4, 1), png(3, 3)]
+
+
+def test_an_image_codex_links_in_the_persons_words_comes_back_attached(
+    assistant, agent, session, wait
+):
+    """Codex tells a person's image again as a link to its bytes within the
+    words: the image is attached again and its base64 never shows as text,
+    which would hold the window as the chat opens."""
+    import base64
+
+    from model_server import png
+    from thzdaq_gui.docks.assistant import Bubble
+
+    folder = str(session.workspace.folder)
+    encoded = base64.b64encode(png(4, 1)).decode()
+    words = (
+        f"look\n\nAttached image pasted.png[@image](data:image/png;base64,{encoded})"
+    )
+    broken = "and this[@image](data:image/png;base64,abc)"  # not base64 whole
+    agent(
+        sessions=[{"sessionId": "s1", "cwd": folder, "title": "Photo"}],
+        history={"s1": [["user", words], ["agent", "nice"], ["user", broken]]},
+    )
+    widget = AssistantWidget(assistant)
+    widget.resize(360, 600)
+    widget.show()
+    assistant.find_chats()
+    wait(lambda: assistant.chats())
+    assistant.open_chat("s1")
+    wait(lambda: assistant.items)
+    first, second = [i for i in assistant.items if i.kind is Kind.PERSON]
+    assert first.text == "look\n\nAttached image pasted.png"
+    assert [(a.data, a.mime) for a in first.attachments] == [(png(4, 1), "image/png")]
+    assert second.text == "and this" and second.attachments == ()
+    bubble = next(w for w in widget.shown if isinstance(w, Bubble))
+    assert (
+        bubble.label.text() == first.text and "base64" not in bubble.label.view.text()
+    )
+    widget.close()

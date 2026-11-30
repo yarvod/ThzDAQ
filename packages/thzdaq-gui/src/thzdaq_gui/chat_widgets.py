@@ -1,5 +1,6 @@
 """Widgets of a chat in a narrow dock, where nothing may widen it: text that
-wraps anywhere and is as tall as it is (MessageView), a line cut to its width
+wraps anywhere and is as tall as it is (MessageView), a long one shown by its
+beginning until it is unfolded (FoldedText), a line cut to its width
 (ElidedLabel), a card that folds to such a line (Fold), an image as wide as
 the chat and never wider than its pixels (Picture), what is attached to a
 message (Chip: clicked, with a menu of its own), how much of the model's
@@ -61,6 +62,8 @@ LIST_ITEM = re.compile(r"([-*+]|\d+[.)])\s")
 LIST_START = "-*+0123456789"  # what a line still being written may make a list item
 # Merges into the block before what is inserted, then goes: see _insert
 PLACEHOLDER = "x"
+FOLDED_LINES, FOLDED_LETTERS = 12, 1200  # what a folded text shows at most
+MORE, LESS = "Show more", "Show less"
 
 
 def starts_block(line: str) -> bool:
@@ -273,6 +276,76 @@ class MessageView(QTextBrowser):
 
     def wheelEvent(self, event) -> None:
         event.ignore()  # it has nothing to scroll: the chat scrolls
+
+
+def excerpt(
+    text: str, lines: int = FOLDED_LINES, letters: int = FOLDED_LETTERS
+) -> Optional[str]:
+    """The beginning of a long text, shown while it is folded: its first
+    lines, at most letters of them, cut with …; None for a text short enough
+    to show whole."""
+    end, at = min(len(text), letters), -1
+    for _ in range(lines):
+        at = text.find("\n", at + 1, end)
+        if at < 0:
+            break
+    else:
+        end = at
+    if not text[end:].strip():
+        return None
+    return text[:end].rstrip() + " …"
+
+
+class FoldedText(QWidget):
+    """Plain text (a person's message, a tool's answer) shown by its
+    beginning when it is long (excerpt), Show more under it; unfolded, the
+    whole of it and Show less. A text pasted whole (a file, a log) costs the
+    window its beginning until the person unfolds it: all of it would be laid
+    out anew at every width of the dock."""
+
+    def __init__(self, mono: bool = False, parent=None):
+        super().__init__(parent)
+        self.view = MessageView(markdown=False, mono=mono)
+        self.more = QToolButton()
+        self.more.setAutoRaise(True)
+        self.more.setCursor(Qt.PointingHandCursor)
+        self.more.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.more.setStyleSheet(f"QToolButton {{ color: {theme.ACCENT}; }}")
+        self.more.clicked.connect(lambda: self.set_unfolded(not self._unfolded))
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self.view)
+        layout.addWidget(self.more, 0, Qt.AlignLeft)
+        self._whole = ""
+        self._unfolded = False
+        self._show()
+
+    def show_text(self, text: str) -> None:
+        self._whole = text
+        self._show()
+
+    def text(self) -> str:
+        """The whole text, folded or not."""
+        return self._whole
+
+    def set_color(self, color: str) -> None:
+        self.view.set_color(color)
+
+    def unfolded(self) -> bool:
+        return self._unfolded
+
+    def set_unfolded(self, on: bool) -> None:
+        self._unfolded = on
+        self._show()
+
+    def _show(self) -> None:
+        cut = excerpt(self._whole)
+        self.view.show_text(self._whole if self._unfolded or cut is None else cut)
+        self.more.setVisible(cut is not None)
+        self.more.setText(LESS if self._unfolded else MORE)
+        chevron = "chevron-up" if self._unfolded else "chevron-down"
+        self.more.setIcon(theme.icon(chevron, theme.ACCENT))
 
 
 def one_line(text: str) -> str:

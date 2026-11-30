@@ -542,6 +542,7 @@ def test_files_and_images_go_with_a_message(assistant, model, wait, tmp_path):
 def test_the_dock_wraps_long_words_and_attaches_what_is_pasted(assistant, model, wait):
     from PySide6.QtCore import QMimeData
     from PySide6.QtGui import QColor, QImage
+    from thzdaq_gui.chat_widgets import MessageView
     from thzdaq_gui.docks.assistant import AssistantWidget, Bubble, CallCard
 
     path = "/data/" + "very_long_folder_name/" * 20 + "file.json"
@@ -571,7 +572,9 @@ def test_the_dock_wraps_long_words_and_attaches_what_is_pasted(assistant, model,
     (card,) = widget.findChildren(CallCard)
     card.set_expanded(True)
     assert card.minimumSizeHint().width() <= 320
-    answer = [b for b in widget.findChildren(Bubble) if b.label.markdown][0]
+    answer = [
+        b for b in widget.findChildren(Bubble) if isinstance(b.label, MessageView)
+    ][0]
     assert answer.label.height() > 3 * answer.label.fontMetrics().lineSpacing()
     ring = widget.ring  # its limit not known: a bare ring
     assert (

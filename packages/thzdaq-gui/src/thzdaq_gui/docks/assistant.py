@@ -1,10 +1,11 @@
 """The assistant's chat: its modes as tabs on top (the built-in assistant,
 Codex; each a chat of its own) with History (a page of the dock: the chats kept in
 the workspace, chat_history.py), New chat and the settings; the messages
-(Markdown that wraps to the dock's width; what the model thought and each
-tool call a card folded to its line; what an agent asks before it acts, a
-card with what it would act on and a button per answer it offers,
-permission.py); what the turn does now and for how long; the input with what
+(Markdown that wraps to the dock's width; a long text of the person's or
+of a tool shown by its beginning, Show more unfolds it; what the model
+thought and each tool call a card folded to its line; what an agent asks
+before it acts, a card with what it would act on and a button per answer it
+offers, permission.py); what the turn does now and for how long; the input with what
 is attached (files, images; Ctrl+V and dropping too), and under it the bar
 (chat_bar.py): the mode's model and its effort, what its agent may do
 without asking, attach, a ring of how much of the context the chat fills
@@ -36,7 +37,14 @@ from PySide6.QtWidgets import (
 
 from thzdaq_gui import theme
 from thzdaq_gui.assistant.attachments import Attachment, AttachmentError, Kind as Given
-from thzdaq_gui.chat_widgets import Chip, ElidedLabel, Fold, MessageView, Picture
+from thzdaq_gui.chat_widgets import (
+    Chip,
+    ElidedLabel,
+    Fold,
+    FoldedText,
+    MessageView,
+    Picture,
+)
 from thzdaq_gui.docks.assistant_settings import TITLE as SETTINGS, AssistantSettings
 from thzdaq_gui.docks.chat_bar import (
     LimitsLabel,
@@ -159,14 +167,14 @@ class CallCard(Fold):
     def __init__(self, item: Item, parent=None):
         super().__init__(expanded=False, parent=parent)
         self.arguments: Optional[MessageView] = None  # made when unfolded
-        self.answer: Optional[MessageView] = None
+        self.answer: Optional[FoldedText] = None
         self._shown: Dict[str, Any] = {}
         self.item = item
         self.show_item(item)
 
     def build(self) -> None:
         self.arguments = MessageView(markdown=True)
-        self.answer = MessageView(markdown=False, mono=True)
+        self.answer = FoldedText(mono=True)
         self.addWidget(self.arguments)
         self.addWidget(self.answer)
         self.show_item(self.item)
@@ -225,8 +233,8 @@ class ImageItem(Picture):
 
 
 class Bubble(QFrame):
-    """What the person wrote, with what is attached (each opens) and whether
-    it waits; or what the model answered, or a note."""
+    """What the person wrote (folded when long), with what is attached (each
+    opens) and whether it waits; or what the model answered, or a note."""
 
     def __init__(self, item: Item, opener: Opener, parent=None):
         super().__init__(parent)
@@ -239,7 +247,9 @@ class Bubble(QFrame):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 4, 8, 4)
         layout.setSpacing(4)
-        self.label = MessageView(markdown=item.kind is Kind.ANSWER)
+        self.label = (
+            MessageView(markdown=True) if item.kind is Kind.ANSWER else FoldedText()
+        )
         if item.kind is Kind.NOTE:
             self.label.set_color(theme.MUTED)
         layout.addWidget(self.label)
