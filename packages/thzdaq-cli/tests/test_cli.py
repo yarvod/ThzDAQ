@@ -559,9 +559,9 @@ def test_watch_has_a_line_for_every_event():
     from typing import get_args
 
     from thzdaq_api import events
-    from thzdaq_cli.measurements import LINES
+    from thzdaq_cli.measurements import LINES, ROWS
 
-    told = set(get_args(events.Body)) - {events.MeasurementRecords}
+    told = set(get_args(events.Body)) - set(ROWS)  # rows are not lines
     assert told <= set(LINES)
 
 

@@ -33,6 +33,11 @@ class RunGraphs(QObject):
                 model.measurement, self.plots(model), table, record
             )
         )
+        model.preview.connect(
+            lambda table, records: self.hub.preview(
+                model.measurement, self.plots(model), table, records
+            )
+        )
         model.resetting.connect(self.hub.clear_measurement)
         model.finished.connect(self.hub.end_measurement)
         if model.measurement is not None:

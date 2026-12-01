@@ -39,6 +39,7 @@ from thzdaq_api.events import (
     MeasurementFinished,
     MeasurementLog,
     MeasurementPlotted,
+    MeasurementPreview,
     MeasurementProgress,
     MeasurementRecords,
     MeasurementStarted,
@@ -176,6 +177,8 @@ class _Run(RunObserver):
         # Published rows and state share a boundary with the event stream.
         self._snapshot_lock = threading.RLock()
         self._published: Dict[str, int] = {}
+        # The latest preview of each table, encoded, while it runs
+        self._previews: Dict[str, Tuple[Dict[str, Any], ...]] = {}
         self._visible: Optional[RunInfo] = None
         self._plots = ()
         self._seq = 0
@@ -189,7 +192,9 @@ class _Run(RunObserver):
                 )
                 for table, count in self._published.items()
             }
-            return RunSnapshot(self._visible, self._plots, rows, self._seq)
+            return RunSnapshot(
+                self._visible, self._plots, rows, self._seq, dict(self._previews)
+            )
 
     def published(self) -> Published:
         with self._snapshot_lock:
@@ -273,6 +278,17 @@ class _Run(RunObserver):
             self._batch.setdefault(table, []).append(encode_values(record))
         self._flush()
 
+    def on_preview(self, table: str, records: List[Dict[str, Any]]) -> None:
+        """What it shows of a table for now, after the records before it."""
+        rows = tuple(encode_values(record) for record in records)
+        with self._snapshot_lock:
+            self._flush()
+            if rows:
+                self._previews[table] = rows
+            else:
+                self._previews.pop(table, None)
+            self._publish(MeasurementPreview(self.measurement.id, table, rows))
+
     def on_set(self, ref: str, key: str, value: float) -> None:
         self._unset[ref, key] = value
         self._tell_due()
@@ -314,6 +330,7 @@ class _Run(RunObserver):
         self.final = True
         with self._snapshot_lock:
             self._flush()
+            self._previews.clear()  # the end clears them
             self._visible = self.info()
             self._publish(MeasurementFinished(self._visible))
 

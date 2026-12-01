@@ -222,14 +222,16 @@ class Heard:
                 continue  # a moment to hear Ctrl+C
 
 
+# Rows of a running measurement, its records and previews: not lines to print
+ROWS = (events.MeasurementRecords, events.MeasurementPreview)
+
+
 def follow(client: Client, heard: Heard, run_id: int) -> int:
     """Until the measurement ends: its progress, its log, how it ended."""
     while True:
         try:
             for body in heard.bodies():
-                if events.run_id(body) != run_id or isinstance(
-                    body, events.MeasurementRecords
-                ):
+                if events.run_id(body) != run_id or isinstance(body, ROWS):
                     continue
                 if client.json:
                     print(show.as_json(body), flush=True)
@@ -330,7 +332,7 @@ def watch_events(args, client: Client) -> int:
             return follow(client, heard, args.id)
         try:
             for body in heard.bodies():
-                if isinstance(body, events.MeasurementRecords):
+                if isinstance(body, ROWS):
                     continue
                 print(
                     show.as_json(body) if client.json else LINES[type(body)](body),

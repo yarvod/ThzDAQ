@@ -17,7 +17,7 @@ import numpy as np
 import pyqtgraph as pg
 from pyqtgraph.graphicsItems.GraphicsWidgetAnchor import GraphicsWidgetAnchor
 from PySide6 import QtGui
-from PySide6.QtCore import QEvent, QObject, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -49,6 +49,10 @@ from thzdaq_gui.dock_names import GRAPH, dock_name
 REDRAW_MS = 50
 # An antialiased pen wider than 1 px costs ~70 times more per paint
 CURVE_PEN_WIDTH = 1
+# The last item of the key of a curve that previews a running measurement's
+# table (MeasurementPreview), and what its name ends with
+PREVIEW = "preview"
+LIVE = "live"
 
 # Units shown with an SI prefix chosen by pyqtgraph (mV, uA, GHz)
 SI_UNITS = {"V", "A", "Hz", "s", "W", "Pa", "Ohm"}
@@ -241,6 +245,7 @@ class GraphWidget(QWidget):
         self.points: Dict[object, List[Tuple[float, float]]] = {}
         self.items: Dict[object, pg.PlotDataItem] = {}
         self.names: Dict[object, str] = {}
+        self.previews: Set[object] = set()  # curves drawn whole, as replace() gives
         self.dirty = set()  # curves with points not drawn yet
         self.draw_timer = QTimer(self)
         self.draw_timer.setSingleShot(True)
@@ -301,11 +306,16 @@ class GraphWidget(QWidget):
         else:
             self.plot.setLabel(side, axis.label)
 
-    def free_color(self) -> str:
+    def free_color(self, previews: bool = True) -> str:
         """The colour of a new curve: the first of the palette no curve here
         has. Curves keep theirs, so a removed curve frees its colour for the
-        next one; by the count of curves a new one repeated a colour."""
-        used = [item.opts["pen"].color().name().lower() for item in self.items.values()]
+        next one; by the count of curves a new one repeated a colour. Without
+        previews: a recorded curve takes the colour of the preview it ends."""
+        used = [
+            item.opts["pen"].color().name().lower()
+            for key, item in self.items.items()
+            if previews or key not in self.previews
+        ]
         free = [c for c in theme.COLORS if c.lower() not in used]
         return free[0] if free else theme.COLORS[len(self.items) % len(theme.COLORS)]
 
@@ -320,13 +330,8 @@ class GraphWidget(QWidget):
         window keeps only the points within that span of x before the newest
         one (a long monitor); the measurement itself keeps everything.
         """
-        if x is None or y is None:
-            return False
-        try:
-            point = (float(x) / self.x.scale, float(y) / self.y.scale)
-        except (TypeError, ValueError):
-            return False
-        if not all(math.isfinite(v) for v in point):
+        point = self._point(x, y)
+        if point is None:
             return False
         points = self.points.setdefault(key, [])
         points.append(point)
@@ -335,28 +340,54 @@ class GraphWidget(QWidget):
                 points, point[0] - window / self.x.scale, key=lambda p: p[0]
             )
             del points[:start]
-        item = self.items.get(key)
-        if item is None:
-            color = self.free_color()
+        if key not in self.items:
+            color = self.free_color(previews=False)
             item = self.plot.plot(
                 [], [], pen=pg.mkPen(color, width=CURVE_PEN_WIDTH), symbol="o", symbolSize=5,
                 symbolBrush=color, symbolPen=None, name=name,
             )  # fmt: skip
-            self.items[key] = item
-            self.names[key] = name
-            self.curves_changed.emit()
+            self._added(key, name, item)
+        self._redraw(key)
+        return True
+
+    def replace(self, key, name: str, xs, ys) -> None:
+        """Curve `key` as these points (stored units), whatever it showed
+        before: a preview of a running measurement, dashed, without symbols."""
+        found = (self._point(x, y) for x, y in zip(xs, ys))
+        self.points[key] = [point for point in found if point is not None]
+        if key not in self.items:
+            pen = pg.mkPen(self.free_color(), width=CURVE_PEN_WIDTH, style=Qt.DashLine)
+            self.previews.add(key)
+            self._added(key, name, self.plot.plot([], [], pen=pen, name=name))
+        self._redraw(key)
+
+    def _point(self, x, y) -> Optional[Tuple[float, float]]:
+        """A point in display units; None when a value is missing or not finite."""
+        if x is None or y is None:
+            return None
+        try:
+            point = (float(x) / self.x.scale, float(y) / self.y.scale)
+        except (TypeError, ValueError):
+            return None
+        return point if all(math.isfinite(v) for v in point) else None
+
+    def _added(self, key, name: str, item: pg.PlotDataItem) -> None:
+        self.items[key] = item
+        self.names[key] = name
+        self.curves_changed.emit()
+
+    def _redraw(self, key) -> None:
         self.dirty.add(key)
         if not self.draw_timer.isActive():
             self.draw_timer.start()
-        return True
 
     def flush(self) -> None:
         """Draw the points the curves got since the last drawing."""
         self.draw_timer.stop()
         for key in self.dirty:
             item, points = self.items.get(key), self.points.get(key)
-            if item is not None and points:
-                xs, ys = zip(*points)
+            if item is not None and points is not None:
+                xs, ys = zip(*points) if points else ((), ())
                 item.setData(np.asarray(xs), np.asarray(ys))
         self.dirty.clear()
 
@@ -397,6 +428,7 @@ class GraphWidget(QWidget):
             self.plot.removeItem(item)
         self.points.pop(key, None)
         self.names.pop(key, None)
+        self.previews.discard(key)
         self.dirty.discard(key)
         self.curves_changed.emit()
 
@@ -825,10 +857,14 @@ class GraphHub(QObject):
         return cleared
 
     def end_measurement(self, measurement: Measurement) -> None:
-        """A run ended: its maps mark no cell measured now."""
+        """A run ended: its maps mark no cell measured now, its previews go."""
         for title, shown in self._map_runs.items():
             if shown == measurement.id and title in self.graphs:
                 self.graphs[title].end()
+        for widget in self.graphs.values():
+            if isinstance(widget, GraphWidget):
+                for key in [k for k in widget.previews if k[0] == measurement.id]:
+                    widget.remove(key)
 
     def titles(self) -> List[str]:
         """The window's graphs, built or not, but those a person deleted."""
@@ -1014,6 +1050,38 @@ class GraphHub(QObject):
                 record.get(spec.y), window,
             ):  # fmt: skip
                 reached.append(spec.title)
+        return reached
+
+    def preview(
+        self, measurement: Measurement, specs, table: str, records
+    ) -> List[str]:
+        """What a running measurement shows of a table for now: in each line
+        graph of the table a dashed curve per group, in place of those it
+        showed before; no records clear them. Returns the graphs it reached."""
+        reached = []
+        for spec in specs:
+            if spec.table != table or (not records and spec.title not in self.graphs):
+                continue
+            widget = self.graph(spec.title)
+            if isinstance(widget, MapGraphWidget):
+                continue
+            groups: Dict[Tuple, Tuple[List[Any], List[Any]]] = {}
+            for record in records:
+                if spec.accepts(record):
+                    xs, ys = groups.setdefault(spec.group_key(record), ([], []))
+                    xs.append(record.get(spec.x))
+                    ys.append(record.get(spec.y))
+            curve = (measurement.id, spec.table, spec.x, spec.y)
+            shown = set()
+            for group, (xs, ys) in groups.items():
+                key = (*curve, group, PREVIEW)
+                name = f"{curve_name(measurement, group)} · {LIVE}"
+                widget.replace(key, name, xs, ys)
+                shown.add(key)
+            for key in [k for k in widget.previews if k[:4] == curve]:
+                if key not in shown:
+                    widget.remove(key)
+            reached.append(spec.title)
         return reached
 
     def show_measurement(self, measurement: Measurement, specs) -> List[str]:

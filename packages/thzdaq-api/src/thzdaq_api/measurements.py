@@ -342,13 +342,15 @@ class RunSnapshot(msgspec.Struct, frozen=True):
     """The published state of a run; follow events after seq to continue it.
 
     Rows use the same value encoding as MeasurementRecords. Pending batches
-    are excluded: they will arrive in events after this snapshot.
+    are excluded: they will arrive in events after this snapshot. previews:
+    the latest preview of each table (MeasurementPreview), while it runs.
     """
 
     run: RunInfo
     plots: Tuple[PlotInfo, ...]
     rows: Dict[str, Tuple[Dict[str, Any], ...]]
     seq: int
+    previews: Dict[str, Tuple[Dict[str, Any], ...]] = {}
 
 
 class GetRunSnapshot(Operation[RunSnapshot]):

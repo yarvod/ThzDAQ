@@ -111,6 +111,10 @@ class RunObserver:
         for record in records:
             self.on_record(table, record)
 
+    def on_preview(self, table: str, records: List[Dict[str, Any]]) -> None:
+        """What the run shows of a table for now, never kept: replaces the
+        preview before; empty, clears it."""
+
     def on_set(self, ref: str, key: str, value: float) -> None:
         """The run set a quantity of a device (a point of its sweep)."""
 
@@ -185,6 +189,12 @@ class Context:
         if self._written is not None:
             self._written(table, record)
         return record
+
+    def preview(self, table: str, rows: Iterable[Mapping[str, Any]]) -> None:
+        """Show these rows of a table for now (the spectrum of the points so
+        far), in place of the preview before; never kept in the measurement or
+        its file. No rows clear it; the run's end does too."""
+        self._emit("on_preview", table, [dict(row) for row in rows])
 
     def plot(self, plot: PlotInfo) -> None:
         """Another plot of the run's records, drawn from now on and kept

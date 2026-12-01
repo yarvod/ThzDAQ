@@ -126,6 +126,7 @@ class ProcedureBox(QWidget):
         self.runner.started.connect(self.on_started)
         self.runner.resetting.connect(self.hub.clear_measurement)
         self.runner.record.connect(self.on_record)
+        self.runner.preview.connect(self.on_preview)
         self.runner.progress.connect(self.on_progress)
         self.runner.log.connect(self.note)
         self.runner.failed.connect(self.on_failed)
@@ -517,6 +518,11 @@ class ProcedureBox(QWidget):
         )
         if not self.raised:
             self.reached.extend(t for t in reached if t not in self.reached)
+
+    def on_preview(self, table: str, records) -> None:
+        """What the run shows of a table for now (its spectrum so far)."""
+        if self.measurement is not None:
+            self.hub.preview(self.measurement, self.plots, table, records)
 
     def raise_graph(self) -> None:
         """After the first step: graphs that got data without being expected

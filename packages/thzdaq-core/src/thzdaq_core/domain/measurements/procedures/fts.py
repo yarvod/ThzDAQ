@@ -43,6 +43,7 @@ MEAN = "mean"  # the pass of the spectrum of all passes averaged
 # The lock-in output the interferogram is made of: its field of LockInReading
 SIGNALS = {"R": "r", "X": "x"}
 POLL = 0.01  # s between asking a moving stage whether it has stopped
+PREVIEW_EVERY = 0.5  # s at least between previews of the spectrum of a pass
 STOP_MARGIN = 5.0  # s a move may take over twice the time it should
 
 
@@ -175,6 +176,7 @@ class FtsScan(Procedure):
             for number in range(1, self.passes + 1):
                 passes.append(self._pass(ctx, stage, ctx["detector"], targets, number))
                 self._spectrum(ctx, targets, passes[-1], number)
+                ctx.preview(SPECTRUM, ())  # the pass's own spectrum is kept now
         except BaseException:
             stage.stop()
             raise
@@ -182,10 +184,12 @@ class FtsScan(Procedure):
             self._spectrum(ctx, targets, mean_interferogram(passes), MEAN)
 
     def _pass(self, ctx, stage, detector, targets: Sequence[float], number: int):
-        """The interferogram of one pass: the signal at each target."""
+        """The interferogram of one pass: the signal at each target. Its
+        spectrum so far is previewed as it goes, at most every PREVIEW_EVERY."""
         motion = stage.get_speed(), stage.get_acceleration()
         self._move(ctx, stage, targets[0] - self.position.step, *motion)
         signals = []
+        previewed = None  # when the spectrum was previewed last
         for index, target in enumerate(targets):
             ctx.check_cancel()
             self._move(ctx, stage, target, *motion)
@@ -201,6 +205,14 @@ class FtsScan(Procedure):
                 y=reading.y,
             )
             ctx.progress()
+            now = ctx.monotonic()
+            due = previewed is None or now - previewed >= PREVIEW_EVERY
+            if len(signals) >= MIN_POINTS and due:
+                previewed = now
+                so_far = spectrum(
+                    targets[: len(signals)], signals, self.path_factor, self.window
+                )
+                ctx.preview(SPECTRUM, self._rows(so_far, number))
         return signals
 
     @staticmethod
@@ -222,14 +234,16 @@ class FtsScan(Procedure):
     def _spectrum(self, ctx, targets: Sequence[float], signals, number) -> None:
         """The spectrum of a pass (or of the mean of passes) and the results."""
         found = spectrum(targets, signals, self.path_factor, self.window)
-        ctx.records(
-            SPECTRUM,
-            (
-                {PASS: number, "frequency": float(f), "amplitude": float(a)}
-                for f, a in zip(found.frequency, found.amplitude)
-            ),
-        )
+        ctx.records(SPECTRUM, self._rows(found, number))
         ctx.result("peak_frequency", found.peak())
         span = self.position.stop - self.position.start
         ctx.result("resolution", resolution(span, self.path_factor))
         ctx.result("nyquist_frequency", nyquist(self.position.step, self.path_factor))
+
+    @staticmethod
+    def _rows(found, number) -> List[dict]:
+        """The records of a spectrum: one per frequency, of a pass (or the mean)."""
+        return [
+            {PASS: number, "frequency": float(f), "amplitude": float(a)}
+            for f, a in zip(found.frequency, found.amplitude)
+        ]

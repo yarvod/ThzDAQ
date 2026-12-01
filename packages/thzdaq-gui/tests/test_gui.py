@@ -9,6 +9,7 @@ from thzdaq_api.measurements import SlotInfo
 from thzdaq_core.application.describe import procedure_info
 from thzdaq_core.domain.parameters import Sweep
 from thzdaq_core.domain.measurements.procedures import (
+    FtsScan,
     IFNoise,
     IfBalance,
     IVCurve,
@@ -353,6 +354,51 @@ class TestGraphs:
         wait(lambda: drawn)
         assert drawn == [100]  # ... all points at once
         assert item.opts["pen"].width() == CURVE_PEN_WIDTH == 1
+
+    def test_a_preview_is_a_dashed_curve_replaced_whole_until_cleared(self, hub):
+        from PySide6.QtCore import Qt
+
+        run = Measurement(FtsScan.name, title="FTS interferogram", id=4)
+        spectrum = next(p for p in FtsScan.plots if p.table == "spectrum")
+
+        def rows(n, number=1):
+            return [
+                {"pass": number, "frequency": f * 1e9, "amplitude": 1e-3}
+                for f in range(n)
+            ]
+
+        assert hub.preview(run, FtsScan.plots, "spectrum", rows(3)) == [spectrum.title]
+        graph = hub.graph(spectrum.title)
+        ((key, item),) = graph.items.items()
+        assert key in graph.previews and graph.curve_label(key).endswith("· live")
+        assert item.opts["pen"].style() == Qt.DashLine and item.opts["symbol"] is None
+        hub.preview(run, FtsScan.plots, "spectrum", rows(5))
+        graph.flush()
+        assert graph.items == {key: item}  # the same curve, its points replaced
+        assert len(item.getData()[0]) == 5
+        # The pass's own spectrum, recorded: the colour of the preview it ends
+        hub.feed(run, FtsScan.plots, "spectrum", rows(1)[0])
+        (recorded,) = set(graph.items) - graph.previews
+        pen = graph.items[recorded].opts["pen"]
+        assert pen.color() == item.opts["pen"].color()
+        hub.preview(run, FtsScan.plots, "spectrum", [])  # cleared
+        assert set(graph.items) == {recorded}
+        hub.preview(run, FtsScan.plots, "spectrum", rows(4, number=2))
+        assert len(graph.previews) == 1
+        hub.end_measurement(run)  # its end clears it too
+        assert set(graph.items) == {recorded} and not graph.previews
+
+    def test_a_run_restored_mid_way_shows_its_preview(self, app):
+        from thzdaq_api.measurements import RunInfo, RunSnapshot
+        from thzdaq_gui.models.run import RunModel
+
+        model = RunModel(None, str)
+        shown = []
+        model.preview.connect(lambda table, records: shown.append((table, records)))
+        info = RunInfo(4, FtsScan.name, "FTS", "running", {}, "test")
+        row = {"pass": 1, "frequency": 1e11, "amplitude": 1e-3}
+        model.restore(RunSnapshot(info, FtsScan.plots, {}, 9, {"spectrum": (row,)}))
+        assert shown == [("spectrum", [row])]
 
     def test_map_graph_grid(self, hub):
         run = Measurement("two_sb.bias_optimization")

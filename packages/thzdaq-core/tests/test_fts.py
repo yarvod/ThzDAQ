@@ -4,9 +4,19 @@ mirror, the simulated lock-in sees the interferogram of a band at 350 GHz."""
 import time
 
 import pytest
-from lab_helpers import wait_for
-from thzdaq_api.measurement_file import CANCELLED, COMPLETED, FAILED
-from thzdaq_core.application.runner import MeasurementRunner
+from lab_helpers import bodies, wait_for
+from thzdaq_api.events import MeasurementPreview
+from thzdaq_api.measurement_file import CANCELLED, COMPLETED, FAILED, read_measurement
+from thzdaq_api.measurements import (
+    CancelMeasurement,
+    GetRunSnapshot,
+    StartMeasurement,
+    WaitMeasurement,
+)
+from thzdaq_api.procedures import FTS_SIGNAL_VS_POSITION
+from thzdaq_api.station import LoadStation
+from thzdaq_analysis.fts import MIN_POINTS
+from thzdaq_core.application.runner import MeasurementRunner, RunObserver
 from thzdaq_core.domain.errors import ProcedureError
 from thzdaq_core.domain.measurements.procedures import fts
 from thzdaq_core.domain.measurements.procedures.fts import MEAN, FtsScan
@@ -34,9 +44,25 @@ def station():
         yield station
 
 
-def run(station, procedure):
-    runner = MeasurementRunner(station)
+def run(station, procedure, observers=()):
+    runner = MeasurementRunner(station, observers=observers)
     return runner.run(procedure, devices=DEVICES), runner
+
+
+class Told(RunObserver):
+    """What a viewer is told of a run's records and previews, in order."""
+
+    def __init__(self):
+        self.told = []
+
+    def on_records(self, table, records):
+        self.told.append(("records", table, records))
+
+    def on_preview(self, table, records):
+        self.told.append(("preview", table, records))
+
+    def previews(self):
+        return [records for kind, _, records in self.told if kind == "preview"]
 
 
 def settled(station) -> float:
@@ -81,6 +107,79 @@ def test_passes_are_averaged(station):
     passes = [s[fts.PASS] for s in dataset.records(fts.SPECTRUM)]
     assert sorted(set(passes), key=str) == sorted({1, 2, MEAN}, key=str)
     assert passes.count(MEAN) == passes.count(1) == 11
+
+
+def test_the_spectrum_of_a_pass_is_previewed_as_it_goes_and_never_kept(
+    station, monkeypatch
+):
+    monkeypatch.setattr(fts, "PREVIEW_EVERY", 0.0)  # after every point
+    told = Told()
+    dataset, _ = run(
+        station, FtsScan(position=(-1e-3, 1e-3, 21), passes=2, **QUICK), [told]
+    )
+    assert dataset.status == COMPLETED, dataset.error
+    previews = told.previews()
+    shown = [p for p in previews if p]
+    assert len(shown) == 2 * (21 - MIN_POINTS + 1)  # from the 4th point of each pass
+    assert {row[fts.PASS] for row in shown[0]} == {1}
+    assert {row[fts.PASS] for row in shown[-1]} == {2}
+    assert set(shown[-1][0]) == {fts.PASS, "frequency", "amplitude"}
+    assert len(shown[-1]) == 11  # the whole pass: as many as its spectrum
+    # Once a pass's spectrum is recorded, its preview goes
+    for number in (1, 2):
+        recorded = next(
+            i
+            for i, (kind, table, records) in enumerate(told.told)
+            if kind == "records" and records[0][fts.PASS] == number
+        )
+        assert told.told[recorded + 1] == ("preview", fts.SPECTRUM, [])
+    # Previews are not records: the file keeps the spectra of the passes alone
+    passes = [s[fts.PASS] for s in dataset.records(fts.SPECTRUM)]
+    assert len(passes) == 3 * 11
+
+
+def test_previews_come_no_more_often_than_every_preview_interval(station, monkeypatch):
+    monkeypatch.setattr(fts, "PREVIEW_EVERY", 1e9)
+    told = Told()
+    dataset, _ = run(station, FtsScan(position=(-1e-3, 1e-3, 21), **QUICK), [told])
+    assert dataset.status == COMPLETED, dataset.error
+    assert [len(p) for p in told.previews()] == [MIN_POINTS // 2 + 1, 0]
+
+
+FTS_PROFILE = """\
+version: 2
+name: fts
+instruments:
+  stage_1:
+    driver: sim.stage
+    sim_options: {speed: 1.0, acceleration: 1000.0}
+  lock_in_1:
+    driver: sim.lock_in
+"""
+
+
+def test_a_snapshot_holds_the_latest_preview_while_it_runs(lab, tmp_path, monkeypatch):
+    monkeypatch.setattr(fts, "PREVIEW_EVERY", 0.0)
+    profile = tmp_path / "fts.yaml"
+    profile.write_text(FTS_PROFILE)
+    lab.call(LoadStation(path=str(profile)))
+    heard = []
+    stop = lab.subscribe(heard.append)
+    run = lab.call(
+        StartMeasurement(
+            procedure=FTS_SIGNAL_VS_POSITION,
+            parameters={"position": [-1e-3, 1e-3, 401], "settle_time": 0.01},
+            devices=DEVICES,
+        )
+    )
+    wait_for(lambda: any(b.rows for b in bodies(heard, MeasurementPreview)))
+    snapshot = lab.call(GetRunSnapshot(id=run.id))
+    assert snapshot.previews[fts.SPECTRUM]
+    lab.call(CancelMeasurement(id=run.id))
+    done = lab.call(WaitMeasurement(id=run.id, timeout=10))
+    stop()
+    assert lab.call(GetRunSnapshot(id=run.id)).previews == {}
+    assert fts.SPECTRUM not in read_measurement(done.path).tables  # never kept
 
 
 def test_the_stage_goes_back_where_it_was(station):

@@ -54,6 +54,9 @@ def measurement_of(run: RunInfo, title_of: Callable[[str], str]) -> Measurement:
 class RunModel(QObject):
     started = Signal(object)  # Measurement, filled as records come
     record = Signal(str, object)  # table, record
+    # table, records: what the run shows of the table for now, in place of the
+    # preview before; none clear it (MeasurementPreview)
+    preview = Signal(str, object)
     progress = Signal(int, object)  # done, total or None
     log = Signal(str)
     plotted = Signal(object)  # PlotInfo: drawn from now on (a script's plot)
@@ -79,6 +82,7 @@ class RunModel(QObject):
         self._handlers = {
             events.MeasurementStarted: self._on_started,
             events.MeasurementRecords: self._on_records,
+            events.MeasurementPreview: self._on_preview,
             events.MeasurementProgress: self._on_progress,
             events.MeasurementLog: self._on_log,
             events.MeasurementPlotted: self._on_plotted,
@@ -175,6 +179,8 @@ class RunModel(QObject):
             self.plots = snapshot.plots
         for table, rows in snapshot.rows.items():
             self._on_records(events.MeasurementRecords(snapshot.run.id, table, rows))
+        for table, rows in snapshot.previews.items():
+            self._on_preview(events.MeasurementPreview(snapshot.run.id, table, rows))
         self._on_progress(
             events.MeasurementProgress(
                 snapshot.run.id, snapshot.run.done, snapshot.run.total
@@ -208,6 +214,9 @@ class RunModel(QObject):
             record: Dict[str, Any] = decode_values(row)
             self.measurement.append(body.table, record)
             self.record.emit(body.table, record)
+
+    def _on_preview(self, body: events.MeasurementPreview) -> None:
+        self.preview.emit(body.table, [decode_values(row) for row in body.rows])
 
     def _on_progress(self, body: events.MeasurementProgress) -> None:
         self.progress.emit(body.done, body.total)

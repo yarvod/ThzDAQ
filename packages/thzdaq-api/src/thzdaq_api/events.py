@@ -79,6 +79,17 @@ class MeasurementRecords(msgspec.Struct, tag="measurement_records", frozen=True)
     rows: Tuple[Dict[str, Any], ...]
 
 
+class MeasurementPreview(msgspec.Struct, tag="measurement_preview", frozen=True):
+    """What a running measurement shows of a table for now (the spectrum of
+    the points so far), never kept in its file: each preview of a table
+    replaces the one before, an empty one clears it, the run's end clears it.
+    Rows are encoded as those of MeasurementRecords."""
+
+    id: int
+    table: str
+    rows: Tuple[Dict[str, Any], ...]
+
+
 class MeasurementProgress(msgspec.Struct, tag="measurement_progress", frozen=True):
     id: int
     done: int
@@ -180,6 +191,7 @@ Body = Union[
     ReadFailed,
     MeasurementStarted,
     MeasurementRecords,
+    MeasurementPreview,
     MeasurementProgress,
     MeasurementLog,
     MeasurementPlotted,
@@ -203,7 +215,13 @@ def run_id(body: Body) -> Optional[int]:
         return body.run.id
     if isinstance(
         body,
-        (MeasurementRecords, MeasurementProgress, MeasurementLog, MeasurementPlotted),
+        (
+            MeasurementRecords,
+            MeasurementPreview,
+            MeasurementProgress,
+            MeasurementLog,
+            MeasurementPlotted,
+        ),
     ):
         return body.id
     return None
