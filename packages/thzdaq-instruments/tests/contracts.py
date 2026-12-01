@@ -13,6 +13,7 @@ from emulators import (
     AgilentEmulator,
     F70Emulator,
     FakeJsonClient,
+    FakeXimc,
     GaugeEmulator,
     FsekEmulator,
     HmpEmulator,
@@ -33,7 +34,9 @@ from thzdaq_instruments.capabilities import (
     CurrentSource,
     FrequencySource,
     Identifiable,
+    LinearStage,
     LoadSwitch,
+    LockInAmplifier,
     NetworkAnalyzer,
     OutputProtection,
     PowerDetector,
@@ -66,15 +69,23 @@ from thzdaq_instruments.drivers import (
     RohdeSchwarzZVA67,
     ScontelSisBlock,
     StanfordSR830,
+    StandaStage,
     SumitomoF70,
     SumitomoF70Rest,
 )
-from thzdaq_instruments.readings import ChannelReading, ComplexTrace, Trace
+from thzdaq_instruments.readings import (
+    ChannelReading,
+    ComplexTrace,
+    LockInReading,
+    Trace,
+)
 from thzdaq_instruments.state import KeptState
+from thzdaq_instruments.transport.base import SERIAL, ConnectionSpec
 from thzdaq_instruments.sim import (
     SimChopper,
     SimCompressor,
     SimGenericScpi,
+    SimLockIn,
     SimNetworkAnalyzer,
     SimPowerMeter,
     SimPowerSupply,
@@ -82,6 +93,7 @@ from thzdaq_instruments.sim import (
     SimSignalGenerator,
     SimSisBlock,
     SimSpectrumAnalyzer,
+    SimStage,
     SimTemperatureController,
     SimU2000,
     SimVacuumGauge,
@@ -136,6 +148,28 @@ def lakeshore():
 
 def sr830():
     return driver(StanfordSR830, Sr830Emulator())
+
+
+def ticking(step: float = 0.05):
+    """A clock that goes on by step at every reading: a simulator moves as
+    it is asked."""
+    now = [0.0]
+
+    def clock() -> float:
+        now[0] += step
+        return now[0]
+
+    return clock
+
+
+def sim_stage():
+    return SimStage(clock=ticking())
+
+
+def standa():
+    return StandaStage(
+        ConnectionSpec(SERIAL, serial_port="COM4"), opener=lambda uri: FakeXimc(uri)
+    )
 
 
 def f70():
@@ -308,6 +342,44 @@ def check_rotator(device):
     assert device.get_angle() == 30.0
 
 
+def settled(device, reads: int = 10000) -> None:
+    """Asked until it says it has stopped."""
+    for _ in range(reads):
+        if not device.is_moving():
+            return
+    raise AssertionError(f"{device!r} is still moving")
+
+
+def check_linear_stage(device, travel=1e-3):
+    device.set_speed(2e-3)
+    assert device.get_speed() == pytest.approx(2e-3)
+    device.set_acceleration(1e-2)
+    assert device.get_acceleration() == pytest.approx(1e-2)
+    start = device.get_position()
+    device.move_to(start + travel)  # starts and returns
+    assert device.is_moving()
+    settled(device)
+    assert device.get_position() == pytest.approx(start + travel, abs=1e-9)
+    device.zero()
+    assert device.get_position() == pytest.approx(0.0, abs=1e-9)
+    device.jog(-1)
+    assert device.is_moving()
+    device.stop()
+    settled(device)
+    device.jog(1)
+    device.jog(0)
+    settled(device)
+    with pytest.raises(ValueError):
+        device.set_speed(0.0)
+
+
+def check_lock_in_amplifier(device):
+    reading = device.read_lock_in()
+    assert isinstance(reading, LockInReading)
+    assert all(isinstance(v, float) for v in (reading.x, reading.y))
+    assert reading.r == pytest.approx(math.hypot(reading.x, reading.y))
+
+
 def check_kept_state(device):
     """Every change is told, as JSON; what was told comes back as it was."""
     told = []
@@ -358,6 +430,9 @@ CONTRACTS = {
             "grid": grid,
             "generic": generic,
             "sim generic": SimGenericScpi,
+            "sim stage": SimStage,
+            "standa": standa,
+            "sim lock-in": SimLockIn,
         },
     ),
     RawCommands: (
@@ -375,6 +450,8 @@ CONTRACTS = {
             "sim vacuum gauge": SimVacuumGauge,
             "sim compressor": SimCompressor,
             "sim rotator": SimRotator,
+            "sim stage": SimStage,
+            "sim lock-in": SimLockIn,
             "rigol": rigol,
             "agilent": agilent,
             "u2002h": u2002h,
@@ -492,6 +569,11 @@ CONTRACTS = {
     ),
     Rotator: (check_rotator, {"sim rotator": SimRotator, "grid": grid}),
     KeptState: (check_kept_state, {"sim rotator": SimRotator, "grid": grid}),
+    LinearStage: (check_linear_stage, {"sim stage": sim_stage, "standa": standa}),
+    LockInAmplifier: (
+        check_lock_in_amplifier,
+        {"sim lock-in": SimLockIn, "sr830": sr830},
+    ),
     Compressor: (
         check_compressor,
         {"sim compressor": SimCompressor, "f70": f70, "f70 rest": f70_rest},

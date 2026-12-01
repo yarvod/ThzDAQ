@@ -26,11 +26,13 @@ from thzdaq_instruments.drivers.scontel import (
     SisCtrlChannel,
 )
 from thzdaq_instruments.drivers.srs import StanfordSR830
+from thzdaq_instruments.drivers.standa import StandaStage
 from thzdaq_instruments.drivers.sumitomo import SumitomoF70, SumitomoF70Rest
 from thzdaq_instruments.sim import (
     SimChopper,
     SimCompressor,
     SimGenericScpi,
+    SimLockIn,
     SimNetworkAnalyzer,
     SimPlainPowerSupply,
     SimPowerMeter,
@@ -40,6 +42,7 @@ from thzdaq_instruments.sim import (
     SimSignalGenerator,
     SimSisBlock,
     SimSpectrumAnalyzer,
+    SimStage,
     SimTemperatureController,
     SimU2000,
     SimYigFilter,
@@ -59,10 +62,11 @@ DRIVERS = (
     (RohdeSchwarzZVA67, "R&S ZVA67 network analyzer", SimNetworkAnalyzer),
     (RohdeSchwarzFSEK30, "R&S FSEK30 spectrum analyzer", SimSpectrumAnalyzer),
     (LakeShore336, "LakeShore 336 temperature controller", SimTemperatureController),
-    (StanfordSR830, "SRS SR830 lock-in amplifier", None),
+    (StanfordSR830, "SRS SR830 lock-in amplifier", SimLockIn),
     (SumitomoF70, "Sumitomo F-70 compressor (RS-232)", SimCompressor),
     (SumitomoF70Rest, "Sumitomo F-70 compressor (REST)", SimCompressor),
     (ArduinoGrid, "Arduino wire grid rotator", SimRotator),
+    (StandaStage, "Standa XIMC translation stage (8SMC)", SimStage),
     (GenericScpi, "Generic instrument: text commands (SCPI)", SimGenericScpi),
 )
 
@@ -82,6 +86,7 @@ __all__ = [
     "RohdeSchwarzFSEK30",
     "RohdeSchwarzZVA67",
     "StanfordSR830",
+    "StandaStage",
     "SumitomoF70",
     "SumitomoF70Rest",
     "TemperatureInput",

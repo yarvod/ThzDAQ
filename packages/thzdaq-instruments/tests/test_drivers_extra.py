@@ -165,6 +165,10 @@ class TestSr830:
         lockin, _ = make(StanfordSR830, Sr830Emulator())
         assert lockin.read("R") == pytest.approx(2.236e-3)
         assert lockin.read_xy() == (1e-3, -2e-3)
+        reading = lockin.read_lock_in()
+        assert (reading.x, reading.y) == (1e-3, -2e-3)
+        assert reading.r == pytest.approx(2.236e-3, rel=1e-3)
+        assert reading.theta == pytest.approx(-63.43, abs=0.01)
 
     def test_ranges_pick_supported_values(self):
         emulator = Sr830Emulator()

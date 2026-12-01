@@ -26,6 +26,7 @@ from thzdaq_instruments.actions import (
     CONFIGURE_NETWORK,
     CONFIGURE_SPECTRUM,
     READ_TRACE,
+    STAGE_ACTIONS,
     TO_COLD,
     TO_HOT,
     TURN_OFF,
@@ -33,16 +34,25 @@ from thzdaq_instruments.actions import (
     Action,
 )
 from thzdaq_instruments.quantities import (
+    ACCELERATION,
     ANGLE,
     CURRENT_SET,
     FREQUENCY,
+    MOVING,
     OUTPUT,
+    POSITION,
     POWER_LEVEL,
     PRECISE_VOLTAGE_SET,
+    SPEED,
     VOLTAGE_SET,
     Quantity,
 )
-from thzdaq_instruments.readings import ChannelReading, ComplexTrace, Trace
+from thzdaq_instruments.readings import (
+    ChannelReading,
+    ComplexTrace,
+    LockInReading,
+    Trace,
+)
 
 
 class Capability(ABC):
@@ -63,6 +73,10 @@ def _temperatures(target):
 
 def _pressures(target):
     return target.read_pressures()
+
+
+def _lock_in(target):
+    return target.read_lock_in()
 
 
 class Identifiable(Capability):
@@ -325,6 +339,72 @@ class Rotator(Capability):
         ...
 
 
+class LinearStage(Capability):
+    """A motorized translation stage: positions in m along its axis, from the
+    zero it was given. A move starts it and returns at once, so the stage is
+    read while it moves; is_moving() tells when it has stopped."""
+
+    capability_quantities = (POSITION, MOVING, SPEED, ACCELERATION)
+    capability_actions = STAGE_ACTIONS
+
+    @abstractmethod
+    def move_to(self, position: float) -> None:
+        """m: start a move to an absolute position and return; a move under
+        way is replaced by this one."""
+
+    @abstractmethod
+    def get_position(self) -> float:
+        """m, where it stands now, while it moves too."""
+
+    @abstractmethod
+    def is_moving(self) -> bool:
+        ...
+
+    @abstractmethod
+    def stop(self) -> None:
+        """Decelerate and stop where it is (a jog or a move)."""
+
+    @abstractmethod
+    def zero(self) -> None:
+        """Where it stands is 0 from now on; nothing moves."""
+
+    @abstractmethod
+    def jog(self, direction: int) -> None:
+        """Move on, +1 forward or -1 back, until stop(); 0 stops."""
+
+    @abstractmethod
+    def get_speed(self) -> float:
+        """m/s of a move"""
+
+    @abstractmethod
+    def set_speed(self, speed: float) -> None:
+        """m/s"""
+
+    @abstractmethod
+    def get_acceleration(self) -> float:
+        """m/s², the deceleration too"""
+
+    @abstractmethod
+    def set_acceleration(self, acceleration: float) -> None:
+        """m/s²: the acceleration and the deceleration"""
+
+
+class LockInAmplifier(Capability):
+    """X and Y of the signal at its reference, sampled together; R and θ from
+    them."""
+
+    capability_quantities = (
+        Quantity("x", "X", "V", source=_lock_in, field="x"),
+        Quantity("y", "Y", "V", source=_lock_in, field="y"),
+        Quantity("r", "R", "V", source=_lock_in, field="r"),
+        Quantity("theta", "θ", "deg", source=_lock_in, field="theta"),
+    )
+
+    @abstractmethod
+    def read_lock_in(self) -> LockInReading:
+        ...
+
+
 class Compressor(Capability):
     # F-70: discharge, water out, water in (the fourth sensor is spare); return pressure
     capability_quantities = (
@@ -381,6 +461,8 @@ ALL_CAPABILITIES: tuple[type, ...] = (
     NetworkAnalyzer,
     VacuumGauge,
     Rotator,
+    LinearStage,
+    LockInAmplifier,
     Compressor,
 )
 

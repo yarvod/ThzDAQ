@@ -16,7 +16,12 @@ checks and ramps every call that changes it, whoever makes it.
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Literal, Optional, Tuple, Union
 
-from thzdaq_instruments.units import parse_value
+from thzdaq_instruments.units import (
+    METRE,
+    METRE_PER_SECOND,
+    METRE_PER_SECOND2,
+    parse_value,
+)
 
 Kind = Literal["float", "int", "bool", "text"]
 
@@ -161,6 +166,25 @@ POWER_LEVEL = Quantity(
 ANGLE = Quantity(
     "angle", "Angle", "deg", get=lambda t: t.get_angle(), setters=("rotate_to",)
 )
+
+# A translation stage (LinearStage): where it stands, and a move to an absolute
+# position, which starts it and returns (the stage is read while it moves)
+POSITION = Quantity(
+    "position", "Position", METRE, get=lambda t: t.get_position(), setters=("move_to",)
+)
+MOVING = Quantity("moving", "Moving", kind="bool", get=lambda t: t.is_moving())
+# How a stage moves: configuration kept in the profile, written as it opens
+SPEED = Quantity(
+    "speed", "Speed", METRE_PER_SECOND,
+    get=lambda t: t.get_speed(), set=lambda t, v: t.set_speed(float(v)),
+    minimum=0, persistent=True,
+)  # fmt: skip
+ACCELERATION = Quantity(
+    "acceleration", "Acceleration", METRE_PER_SECOND2,
+    get=lambda t: t.get_acceleration(),
+    set=lambda t, v: t.set_acceleration(float(v)),
+    minimum=0, persistent=True,
+)  # fmt: skip
 
 # A precise voltage source (a SIS bias) also takes a voltage corrected by readback
 PRECISE_VOLTAGE_SET = replace(

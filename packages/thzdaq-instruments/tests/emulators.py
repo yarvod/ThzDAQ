@@ -770,3 +770,96 @@ class PfeifferBus:
             data = "NO_DEF"
         reply = f"{address:03d}10{number:03d}{len(data):02d}{data}"
         return reply + self.checksum(reply)
+
+
+class FakeXimc:
+    """A Standa XIMC controller as the stage driver calls it (XimcDevice):
+    positions in microsteps of its mode. A move arrives after `lag` status
+    reads; a jog goes a step per read until stopped. Every call notes the
+    thread it is made from."""
+
+    def __init__(self, uri: str = "", mode: int = 9, lag: int = 3):
+        import threading
+
+        from thzdaq_instruments.drivers.standa.ximc import MoveSettings
+
+        self.current = threading.get_ident
+        self.uri = uri
+        self.mode = mode
+        self.micro = 2 ** (mode - 1)
+        self.lag = lag
+        self.position_u = 0  # microsteps
+        self.target: Optional[int] = None
+        self.reads_left = 0
+        self.jogging = 0
+        self.settings = MoveSettings(speed=1000, uspeed=0, accel=500, decel=500)
+        self.calls: List[str] = []
+        self.threads = set()
+        self.closed = False
+
+    def _note(self, name: str) -> None:
+        if self.closed:
+            raise AssertionError(f"{name} after close")
+        self.calls.append(name)
+        self.threads.add(self.current())
+
+    def position(self) -> Tuple[int, int]:
+        self._note("position")
+        return divmod(self.position_u, self.micro)
+
+    def is_moving(self) -> bool:
+        self._note("is_moving")
+        if self.jogging:
+            self.position_u += self.jogging * self.micro
+            return True
+        if self.target is None:
+            return False
+        if self.reads_left > 0:
+            self.reads_left -= 1
+            return True
+        self.position_u, self.target = self.target, None
+        return False
+
+    def move(self, steps: int, usteps: int) -> None:
+        self._note("move")
+        self.jogging = 0
+        self.target = steps * self.micro + usteps
+        self.reads_left = self.lag
+
+    def soft_stop(self) -> None:
+        self._note("soft_stop")
+        self.jogging, self.target = 0, None
+
+    def left(self) -> None:
+        self._note("left")
+        self.jogging, self.target = -1, None
+
+    def right(self) -> None:
+        self._note("right")
+        self.jogging, self.target = 1, None
+
+    def zero(self) -> None:
+        self._note("zero")
+        if self.target is not None:
+            self.target -= self.position_u
+        self.position_u = 0
+
+    def move_settings(self):
+        self._note("move_settings")
+        return self.settings
+
+    def set_move_settings(self, settings) -> None:
+        self._note("set_move_settings")
+        self.settings = settings
+
+    def microstep_mode(self) -> int:
+        self._note("microstep_mode")
+        return self.mode
+
+    def serial_number(self) -> int:
+        self._note("serial_number")
+        return 12345
+
+    def close(self) -> None:
+        self._note("close")
+        self.closed = True

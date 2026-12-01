@@ -1,5 +1,24 @@
+import math
 from dataclasses import dataclass
 from typing import List, Tuple
+
+
+@dataclass(frozen=True)
+class LockInReading:
+    """The outputs of a lock-in amplifier sampled at one instant, V."""
+
+    x: float
+    y: float
+
+    @property
+    def r(self) -> float:
+        """V, the magnitude"""
+        return math.hypot(self.x, self.y)
+
+    @property
+    def theta(self) -> float:
+        """deg, the phase"""
+        return math.degrees(math.atan2(self.y, self.x))
 
 
 @dataclass(frozen=True)

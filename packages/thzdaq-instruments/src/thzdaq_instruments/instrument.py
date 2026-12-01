@@ -44,6 +44,24 @@ class Channel:
         return f"{self.__class__.__name__}({self.name!r})"
 
 
+# Kinds of driver options (Option.kind): how Setup asks for one
+TEXT, FOLDER, NUMBER = "text", "folder", "float"
+
+
+@dataclass(frozen=True)
+class Option:
+    """What a driver takes as it opens besides its connection (an argument of
+    its constructor, kept in the profile's options): the folder of a vendor
+    library, the travel of one step. Setup shows a field for each."""
+
+    key: str
+    title: str
+    kind: str = TEXT  # TEXT, FOLDER or NUMBER
+    unit: str = ""  # SI, of a NUMBER
+    default: Any = None  # None: the driver's own, or required (help says which)
+    help: str = ""
+
+
 @dataclass(frozen=True)
 class SubdeviceType:
     """A functional device the instrument hosts, added by the user.
@@ -86,6 +104,8 @@ class Instrument:
     # How the driver is connected: a static connection(...) -> ConnectionSpec,
     # its address and options as arguments. None: it opens none of its own
     connection: ClassVar[Optional[Callable[..., ConnectionSpec]]] = None
+    # What else its constructor takes from the profile's options, described
+    option_fields: ClassVar[Tuple[Option, ...]] = ()
 
     @classmethod
     def recommended_connection(cls) -> Optional[Dict[str, Any]]:

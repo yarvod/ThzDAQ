@@ -1,27 +1,28 @@
 from typing import Literal, Tuple
 
-from thzdaq_instruments.errors import ConfigurationError, InstrumentResponseError
+from thzdaq_instruments.capabilities import LockInAmplifier
+from thzdaq_instruments.errors import InstrumentResponseError
 from thzdaq_instruments.instrument import ScpiInstrument
+from thzdaq_instruments.lock_in import (
+    LOCK_IN_QUANTITIES,
+    SENSITIVITIES,
+    TIME_CONSTANTS,
+    sensitivity_index,
+    time_constant_index,
+)
+from thzdaq_instruments.readings import LockInReading
 from thzdaq_instruments.transport.base import PROLOGIX, PROLOGIX_HOST, ConnectionSpec
 
 Output = Literal["X", "Y", "R", "THETA"]
 OUTPUTS = {"X": 1, "Y": 2, "R": 3, "THETA": 4}
 
-# OFLT index -> time constant, s
-TIME_CONSTANTS = tuple(
-    base * 10**exponent for exponent in range(-5, 5) for base in (1, 3)
-)
-# SENS index -> full scale, V
-SENSITIVITIES = tuple(
-    base * 10**exponent for exponent in range(-9, 1) for base in (2, 5, 10)
-)[:27]
 
-
-class StanfordSR830(ScpiInstrument):
+class StanfordSR830(ScpiInstrument, LockInAmplifier):
     """SRS SR830 lock-in amplifier, usually GPIB behind Prologix."""
 
     driver_key = "srs.sr830"
     device_type = "lock_in"
+    quantities = LOCK_IN_QUANTITIES
 
     @staticmethod
     def connection(host: str = PROLOGIX_HOST, gpib: int = 8) -> ConnectionSpec:
@@ -42,6 +43,9 @@ class StanfordSR830(ScpiInstrument):
         except ValueError as e:
             raise InstrumentResponseError(f"SNAP? answered {response!r}") from e
         return x, y
+
+    def read_lock_in(self) -> LockInReading:
+        return LockInReading(*self.read_xy())
 
     def set_reference_frequency(self, frequency: float) -> None:
         self.write(f"FREQ {frequency}")
@@ -64,9 +68,7 @@ class StanfordSR830(ScpiInstrument):
 
     def set_time_constant(self, seconds: float) -> float:
         """Nearest supported time constant; returns it."""
-        index = min(
-            range(len(TIME_CONSTANTS)), key=lambda i: abs(TIME_CONSTANTS[i] - seconds)
-        )
+        index = time_constant_index(seconds)
         self.write(f"OFLT {index}")
         return TIME_CONSTANTS[index]
 
@@ -75,11 +77,9 @@ class StanfordSR830(ScpiInstrument):
 
     def set_sensitivity(self, volts: float) -> float:
         """Smallest full scale range that fits `volts`; returns it."""
-        for index, value in enumerate(SENSITIVITIES):
-            if value >= volts:
-                self.write(f"SENS {index}")
-                return value
-        raise ConfigurationError(f"Sensitivity above {SENSITIVITIES[-1]} V")
+        index = sensitivity_index(volts)
+        self.write(f"SENS {index}")
+        return SENSITIVITIES[index]
 
     def get_sensitivity(self) -> float:
         return SENSITIVITIES[self.query_int("SENS?")]

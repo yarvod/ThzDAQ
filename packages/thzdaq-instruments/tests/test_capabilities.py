@@ -9,7 +9,9 @@ from thzdaq_instruments.capabilities import (
     Compressor,
     CurrentSource,
     FrequencySource,
+    LinearStage,
     LoadSwitch,
+    LockInAmplifier,
     NetworkAnalyzer,
     PowerDetector,
     PowerLevel,
@@ -58,10 +60,11 @@ CAPABILITIES = {
     "TemperatureInput": {"Thermometer"},
     # Its heater outputs: quantities of their own, no capability
     "HeaterOutput": set(),
-    "StanfordSR830": {"Identifiable", "RawCommands"},
+    "StanfordSR830": {"Identifiable", "LockInAmplifier", "RawCommands"},
     "SumitomoF70": {"Compressor", "Identifiable", "RawCommands"},
     "SumitomoF70Rest": {"Compressor", "Identifiable"},
     "ArduinoGrid": {"Identifiable", "Rotator"},
+    "StandaStage": {"Identifiable", "LinearStage"},
     "GenericScpi": {"Identifiable", "RawCommands"},
     "SimPowerSupply": {"Identifiable", "RawCommands"},
     # The supply simulator of drivers whose outputs have no protection (0.3)
@@ -97,6 +100,8 @@ CAPABILITIES = {
     "SimVacuumGauge": {"Identifiable", "RawCommands", "VacuumGauge"},
     "SimCompressor": {"Compressor", "Identifiable", "RawCommands"},
     "SimRotator": {"Identifiable", "RawCommands", "Rotator"},
+    "SimStage": {"Identifiable", "LinearStage", "RawCommands"},
+    "SimLockIn": {"Identifiable", "LockInAmplifier", "RawCommands"},
     "SimGenericScpi": {"Identifiable", "RawCommands"},
 }  # fmt: skip
 
@@ -161,9 +166,10 @@ TYPES = {
     "vna": ((NetworkAnalyzer, PowerLevel), ()),
     "chopper": ((LoadSwitch,), ()),
     "grid": ((Rotator,), ()),
+    "stage": ((LinearStage,), ()),
     "compressor": ((Compressor,), ()),
     "vacuum_gauge": ((VacuumGauge,), ()),
-    "lock_in": ((), ()),
+    "lock_in": ((LockInAmplifier,), ()),
     GENERIC: ((), ()),
 }
 

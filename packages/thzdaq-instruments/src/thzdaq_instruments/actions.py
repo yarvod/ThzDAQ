@@ -140,3 +140,21 @@ ZERO_ANGLE = Action(
     "zero", "Set zero", lambda t: t.zero(),
     help="Where it stands becomes 0°; nothing moves",
 )  # fmt: skip
+
+# A translation stage (LinearStage): stop, zero, and a move on until stopped
+STOP_MOTION = Action(
+    "stop", "Stop", lambda t: t.stop(), help="Decelerate and stop where it is"
+)  # fmt: skip
+ZERO_POSITION = Action(
+    "zero", "Set zero", lambda t: t.zero(),
+    help="Where it stands becomes 0; nothing moves",
+)  # fmt: skip
+JOG = Action(
+    "jog", "Jog", lambda t, direction: t.jog(direction),
+    arguments=(
+        Argument("direction", "Direction", kind="int", minimum=-1, maximum=1),
+    ),
+    danger="Moves on until Stop: without one the stage runs to its end switch",
+    help="Move on until Stop: +1 forward, -1 back, 0 stops",
+)  # fmt: skip
+STAGE_ACTIONS = (STOP_MOTION, ZERO_POSITION, JOG)

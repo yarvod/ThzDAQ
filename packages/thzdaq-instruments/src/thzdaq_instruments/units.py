@@ -28,10 +28,22 @@ SI_PREFIXES = (
     ("M", 1e6, "×10⁶"),
     ("G", 1e9, "×10⁹"),
 )
+# Units of a stage's travel and motion
+METRE, METRE_PER_SECOND, METRE_PER_SECOND2 = "m", "m/s", "m/s²"
+
 # Units that take a prefix; others (dBm, dB, deg) are shown as they are
-PREFIXED_UNITS = ("Hz", "V", "A", "W", "s", "Pa", "Ohm", "K")
-# Kelvin stops at milli: nobody wants kK or µK on a cryostat readout
-UNIT_PREFIXES = {"K": ("m", "")}
+PREFIXED_UNITS = (
+    "Hz", "V", "A", "W", "s", "Pa", "Ohm", "K",
+    METRE, METRE_PER_SECOND, METRE_PER_SECOND2,
+)  # fmt: skip
+# Kelvin stops at milli: nobody wants kK or µK on a cryostat readout; a stage
+# moves from nanometres (a microstep) to metres
+UNIT_PREFIXES = {
+    "K": ("m", ""),
+    METRE: ("n", "µ", "m", ""),
+    METRE_PER_SECOND: ("µ", "m", ""),
+    METRE_PER_SECOND2: ("µ", "m", ""),
+}
 
 
 def prefixes_for(unit: str):

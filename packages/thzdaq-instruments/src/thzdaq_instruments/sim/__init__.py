@@ -1,6 +1,7 @@
 from thzdaq_instruments.sim.analyzers import SimNetworkAnalyzer, SimSpectrumAnalyzer
 from thzdaq_instruments.sim.chopper import SimChopper
 from thzdaq_instruments.sim.generic import SimGenericScpi
+from thzdaq_instruments.sim.lock_in import SimLockIn
 from thzdaq_instruments.sim.power_meter import SimPowerMeter, SimU2000
 from thzdaq_instruments.sim.power_supply import (
     SimPlainPowerSupply,
@@ -11,6 +12,7 @@ from thzdaq_instruments.sim.power_supply import (
 )
 from thzdaq_instruments.sim.rotator import SimRotator
 from thzdaq_instruments.sim.signal_generator import SimSignalGenerator
+from thzdaq_instruments.sim.stage import SimStage
 from thzdaq_instruments.sim.sis_block import (
     SimSisBiasChannel,
     SimSisBlock,
@@ -38,6 +40,8 @@ SIMULATORS = (
     (SimVacuumGauge, "Simulated vacuum gauge"),
     (SimCompressor, "Simulated compressor"),
     (SimRotator, "Simulated rotator"),
+    (SimStage, "Simulated translation stage"),
+    (SimLockIn, "Simulated lock-in amplifier"),
     (SimGenericScpi, "Simulated generic instrument"),
 )
 
@@ -52,9 +56,11 @@ __all__ = [
     "SimChopper",
     "SimCompressor",
     "SimGenericScpi",
+    "SimLockIn",
     "SimNetworkAnalyzer",
     "SimRotator",
     "SimSpectrumAnalyzer",
+    "SimStage",
     "SimHeaterOutput",
     "SimTemperatureController",
     "SimTemperatureInput",
