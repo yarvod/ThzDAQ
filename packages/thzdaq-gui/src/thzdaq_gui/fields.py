@@ -27,10 +27,15 @@ from thzdaq_gui.settings import settings, unit_key
 LIMIT = 1e15
 
 
+METRE = "m"
+
+
 def default_prefix(kind: str, key: str, unit: str) -> str:
     """Prefix a field starts with: GHz for generators, mV / µA for a SIS bias, ..."""
     if unit == "Hz":
         return "G"
+    if unit.split("/", 1)[0] == METRE:
+        return "m"  # a stage's travel, its speed and acceleration: millimetres
     if unit == "s":
         return "m"  # aperture and filter times
     if key.startswith("offset_"):

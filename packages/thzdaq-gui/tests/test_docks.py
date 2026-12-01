@@ -1975,8 +1975,8 @@ class TestRunBar:
         actions = bar.list.actions()
         texts = ["|" if a.isSeparator() else a.text() for a in actions]
         groups = "".join("|" if t == "|" else "x" for t in texts).split("|")
-        # SIS, IF, 2SB, Monitor, then New… and From an example…
-        assert len(groups) == 5
+        # SIS, IF, 2SB, FTS, Monitor, then New… and From an example…
+        assert len(groups) == 6
         assert texts.index("SIS I-angle (grid)") < texts.index("|")
         measures = [e for e in window.places.listed() if e.section == "Measures"]
         assert "Grid" not in [e.group for e in measures]

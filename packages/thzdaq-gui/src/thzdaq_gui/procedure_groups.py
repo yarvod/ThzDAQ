@@ -5,7 +5,7 @@ measurement's icon is an M in a square; the monitor keeps its own."""
 from dataclasses import dataclass
 
 from thzdaq_api.custom import GROUP as CUSTOM
-from thzdaq_api.procedures import IF, MONITOR, SIS, TWO_SB, group_of
+from thzdaq_api.procedures import FTS, IF, MONITOR, SIS, TWO_SB, group_of
 
 
 @dataclass(frozen=True)
@@ -21,6 +21,7 @@ GROUPS = (
     Group(SIS, "SIS", MEASUREMENT),
     Group(IF, "IF", MEASUREMENT),
     Group(TWO_SB, "2SB", MEASUREMENT),
+    Group(FTS, "FTS", MEASUREMENT),
     Group(MONITOR, "Monitor", "monitor-eye"),
     Group(CUSTOM, "Custom", MEASUREMENT),  # the bench's own measurements
 )

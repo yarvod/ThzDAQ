@@ -9,6 +9,7 @@ from thzdaq_api import measurements, station as station_api
 from thzdaq_api.data import encode_values
 from thzdaq_api.measurement_file import Column, Table
 from thzdaq_instruments.actions import Action, Argument
+from thzdaq_instruments.instrument import Option
 from thzdaq_instruments.quantities import Quantity
 from thzdaq_instruments.readings import ComplexTrace, Trace
 from thzdaq_instruments.registry import DriverInfo as Driver
@@ -286,6 +287,19 @@ def driver_info(driver: Driver) -> station_api.DriverInfo:
         ),
         channels=tuple(str(k) for k in cls.fixed_channels()),
         connection=cls.recommended_connection(),
+        options=tuple(option_info(option) for option in cls.option_fields),
+    )
+
+
+def option_info(option: Option) -> station_api.OptionInfo:
+    return station_api.OptionInfo(
+        key=option.key,
+        title=option.title,
+        kind=option.kind,
+        unit=option.unit,
+        default=option.default,
+        help=option.help,
+        prefixes=prefixes(option.unit),
     )
 
 

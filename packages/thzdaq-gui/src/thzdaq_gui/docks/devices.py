@@ -12,7 +12,7 @@ raw commands has their console in a folded Advanced section.
 import json
 import math
 import time
-from typing import Any, Dict, List, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
 import numpy as np
 import pyqtgraph as pg
@@ -59,10 +59,22 @@ from thzdaq_api.station import GetSisCalibration, SetSisCalibration
 from thzdaq_gui import profile as fmt
 from thzdaq_gui import theme
 from thzdaq_gui.collapsible import Collapsible
+from thzdaq_gui.device_keys import (
+    CONFIGURE,
+    READ_TRACE,
+    RUNNING,
+    START_ROTATION,
+    STOP,
+    TO_COLD,
+    TO_HOT,
+    WRITE_CALIBRATION,
+)
 from thzdaq_gui.device_types import type_title
 from thzdaq_gui.dock_names import DEVICE, dock_name
 from thzdaq_gui.docks.measure import ScanBox
 from thzdaq_gui.docks.raw import RawConsole
+from thzdaq_gui.docks.stage import ACTIONS as STAGE_ACTIONS
+from thzdaq_gui.docks.stage import OWNED, StageGroup, is_stage
 from thzdaq_gui.fields import PrefixBox, QuantityField, default_prefix, format_number
 from thzdaq_gui.forms import CompactDoubleSpinBox, Editor
 from thzdaq_gui.models.device import DeviceModel
@@ -74,12 +86,6 @@ from thzdaq_gui.settings import (
     settings,
 )
 
-# Actions of drivers a dock gives a place of its own, by key
-TO_HOT, TO_COLD = "to_hot", "to_cold"
-START_ROTATION, STOP = "start_rotation", "stop"
-CONFIGURE, READ_TRACE = "configure", "read_trace"
-WRITE_CALIBRATION = "write_calibration"  # a SIS bias's coefficients into the block
-RUNNING = "running"  # what a chopper reads: whether it rotates
 ACTION_ICONS = {
     TO_HOT: "fire",
     TO_COLD: "snowflake",
@@ -967,13 +973,19 @@ class DeviceWidget(QScrollArea):
         self.channels = channels_of(session.devices(), info)
         model = DeviceModel(session, info, self)
         model.conflict.connect(self.ask_to_share)
+        # A stage's group shows where it is and how it moves: no panel repeats it
+        stage = is_stage(described)
+        owned = OWNED if stage else ()
+        values = [q for q in described.quantities if q.key not in owned]
         main = QuantityPanel(
             session, hub, model,
-            [q for q in described.quantities if not q.persistent], info.kind, dock,
+            [q for q in values if not q.persistent], info.kind, dock,
         )  # fmt: skip
         if main.quantities:
             layout.addWidget(self._boxed("Values", main))
         self.panels.append(main)
+        self.stage: Optional[StageGroup] = None
+        motion = None  # a stage's speed and acceleration, in its group
         if info.kind == INSTRUMENT:
             # Multiplier, OEM head: kept in the profile, compared with the device
             config = QuantityPanel(
@@ -982,8 +994,14 @@ class DeviceWidget(QScrollArea):
                 config=True,
             )  # fmt: skip
             if config.quantities:
-                layout.addWidget(self._boxed("Configuration", config))
+                if stage:
+                    motion = config
+                else:
+                    layout.addWidget(self._boxed("Configuration", config))
                 self.panels.append(config)
+        if stage:
+            self.stage = StageGroup(session, info, described, motion, self.ask_to_share)
+            layout.addWidget(self.stage)
         for channel in self.channels:
             quantities = session.description(channel.ref).quantities
             channel_model = DeviceModel(session, channel, self)
@@ -1040,6 +1058,9 @@ class DeviceWidget(QScrollArea):
         """Its actions, settings and quick scans."""
         info, session, hub = self.info, self.session, self.hub
         actions = {action.key: action for action in described.actions}
+        if self.stage is not None:
+            for key in STAGE_ACTIONS:
+                actions.pop(key, None)  # its group has them
         groups = []
         traced = [actions.pop(key) for key in TraceGroup.KEYS if key in actions]
         calibration = actions.pop(WRITE_CALIBRATION, None)
@@ -1064,3 +1085,5 @@ class DeviceWidget(QScrollArea):
     def stop(self) -> None:
         for panel in self.panels:
             panel.stop()
+        if self.stage is not None:
+            self.stage.stop()

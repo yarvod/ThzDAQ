@@ -16,6 +16,7 @@ from thzdaq_api.station import (  # noqa: F401 (the format's keys, for its users
     KIND,
     LIMITS,
     METADATA,
+    OPTIONS,
     SAFE_STATE,
     SAFETY,
     SETTINGS,

@@ -8,6 +8,7 @@ from typing import Any, Dict, Iterable, Optional, Tuple, Union
 
 import msgspec
 
+from thzdaq_api.devices import Prefix
 from thzdaq_api.measurements import ParameterInfo
 from thzdaq_api.operation import Operation, Rights
 
@@ -21,6 +22,7 @@ METADATA = "metadata"
 DRIVER = "driver"
 TITLE = "title"
 CONNECTION = "connection"
+OPTIONS = "options"  # what a driver takes as it opens besides its connection
 SIMULATE = "simulate"
 KIND = "kind"  # of a device (sis_bias), and of a connection (socket)
 CHANNEL = "channel"
@@ -59,6 +61,23 @@ class DeviceKindInfo(msgspec.Struct, frozen=True):
     channels: Tuple[str, ...] = ()  # the channels it may take
 
 
+# How a form asks for a driver's option (OptionInfo.kind)
+OPTION_TEXT, OPTION_FOLDER, OPTION_NUMBER = "text", "folder", "float"
+
+
+class OptionInfo(msgspec.Struct, frozen=True):
+    """What a driver takes as it opens besides its connection, kept in the
+    profile's options: the folder of a vendor library, the travel of one step."""
+
+    key: str
+    title: str
+    kind: str = OPTION_TEXT  # OPTION_TEXT, OPTION_FOLDER or OPTION_NUMBER
+    unit: str = ""  # SI, of a number
+    default: Any = None  # None: the driver's own, or required (help says which)
+    help: str = ""
+    prefixes: Tuple[Prefix, ...] = ()  # a number's, to show it in
+
+
 class DriverInfo(msgspec.Struct, frozen=True):
     key: str  # what a profile names as driver
     title: str
@@ -68,6 +87,7 @@ class DriverInfo(msgspec.Struct, frozen=True):
     kinds: Tuple[DeviceKindInfo, ...] = ()
     channels: Tuple[str, ...] = ()  # fixed channels: outputs of a supply
     connection: Optional[Dict[str, Any]] = None  # the recommended one
+    options: Tuple[OptionInfo, ...] = ()
 
 
 class ConnectionKindInfo(msgspec.Struct, frozen=True):

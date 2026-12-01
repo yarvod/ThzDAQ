@@ -303,6 +303,8 @@ DEVICE_ICONS = {
     "chopper": "fan",
     "yig_filter": "filter-outline",
     "grid": "rotate-3d-variant",
+    "stage": "arrow-expand-horizontal",
+    "lock_in": "waveform",
     "sideband_selector": "toggle-switch-outline",
     "switch": "toggle-switch-outline",
     "vacuum": "gauge-low",

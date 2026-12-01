@@ -21,6 +21,7 @@ PROFILES = "profiles"
 SCRIPTS = "scripts"
 ATTACHMENTS = "attachments"  # files given to the assistant
 IMAGES = "images"  # images the assistant showed, saved
+LIBRARIES = "libraries"  # the folders of vendor libraries drivers load
 
 
 class Folders:
@@ -59,6 +60,10 @@ class Folders:
             parent, title, str(self.folder(kind)), filters
         )
         return self._chosen(kind, paths)
+
+    def open_folder(self, parent, kind: str, title: str) -> Optional[Path]:
+        path = QFileDialog.getExistingDirectory(parent, title, str(self.folder(kind)))
+        return self._chosen(kind, [path])[0] if path else None
 
     def _chosen(self, kind: str, paths: List[str]) -> List[Path]:
         if paths:

@@ -48,6 +48,7 @@ from thzdaq_gui.bridge import Bridge
 from thzdaq_gui.folders import (
     ATTACHMENTS,
     IMAGES,
+    LIBRARIES,
     MEASUREMENTS,
     PROFILES,
     SCRIPTS,
@@ -113,6 +114,7 @@ class Session(QObject):
                 SCRIPTS: lambda: self.workspace.scripts,
                 ATTACHMENTS: lambda: self.workspace.folder,
                 IMAGES: lambda: self.workspace.folder,
+                LIBRARIES: Path.home,
             }
         )
         self.runs: List[RunModel] = []

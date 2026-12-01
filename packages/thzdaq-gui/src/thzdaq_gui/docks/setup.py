@@ -8,8 +8,9 @@ through the lab, which checks and saves it at once; device docks follow.
 import html
 import textwrap
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Optional, Sequence
+from typing import Any, Callable, Dict, Mapping, Optional, Sequence
 
+import pyqtgraph as pg
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -34,17 +35,21 @@ from PySide6.QtWidgets import (
 from thzdaq_api.errors import ErrorCode, LabError
 from thzdaq_api.station import (
     GENERIC,
+    OPTION_FOLDER,
+    OPTION_NUMBER,
     ConnectInstrument,
     ConnectionKindInfo,
     DriverInfo,
     ListConnections,
+    OptionInfo,
     ResetConnection,
 )
 
 from thzdaq_gui import profile as fmt
 from thzdaq_gui import theme
 from thzdaq_gui.docks.safety import SafetyDialog
-from thzdaq_gui.forms import ParameterForm, saved_or_told
+from thzdaq_gui.folders import LIBRARIES, Folders
+from thzdaq_gui.forms import Editor, ParameterForm, saved_or_told
 from thzdaq_gui.wording import NEW_PROFILE, OPEN_PROFILE, STATION_PROFILE
 
 # How often the Connections group shows the state of the links
@@ -177,6 +182,79 @@ class ConnectionEditor(QWidget):
         }
 
 
+class OptionsEditor(QWidget):
+    """What a driver takes besides its connection (its OptionInfo), as the
+    profile's options keep it: a folder with Browse…, a number with its unit,
+    a text. An emptied folder or text leaves its key out, a number its default;
+    options the driver does not describe are kept as they were."""
+
+    def __init__(self, folders: Folders, parent=None):
+        super().__init__(parent)
+        self.folders = folders
+        self.form = QFormLayout(self)
+        self.form.setContentsMargins(0, 0, 0, 0)
+        self.options: Sequence[OptionInfo] = ()
+        self.editors: Dict[str, Editor] = {}
+        self.base: Dict[str, Any] = {}
+
+    def set_options(
+        self, options: Sequence[OptionInfo], values: Mapping[str, Any]
+    ) -> None:
+        while self.form.rowCount():
+            self.form.removeRow(0)
+        self.options = tuple(options)
+        self.base = dict(values)
+        self.editors = {}
+        for option in self.options:
+            editor = self.editor(option)
+            value = self.base.get(option.key, option.default)
+            if value is not None:
+                editor.set(value)
+            editor.widget.setToolTip(option.help)
+            self.form.addRow(option.title, editor.widget)
+            self.editors[option.key] = editor
+
+    def editor(self, option: OptionInfo) -> Editor:
+        if option.kind == OPTION_NUMBER:
+            spin = pg.SpinBox(
+                suffix=option.unit, siPrefix=bool(option.prefixes), dec=True
+            )
+            return Editor(spin, spin.value, lambda v: spin.setValue(float(v)))
+        line = QLineEdit()
+        line.setPlaceholderText(option.help)
+        if option.kind != OPTION_FOLDER:
+            return Editor(line, lambda: line.text().strip(), line.setText)
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(line, 1)
+        browse = QPushButton(theme.icon("folder-open-outline"), "Browse…")
+        browse.clicked.connect(lambda: self.browse(option, line))
+        layout.addWidget(browse)
+        return Editor(row, lambda: line.text().strip(), line.setText)
+
+    def browse(self, option: OptionInfo, line: QLineEdit) -> None:
+        folder = self.folders.open_folder(self, LIBRARIES, option.title)
+        if folder is not None:
+            line.setText(str(folder))
+
+    def values(self) -> Dict[str, Any]:
+        """The options as the profile keeps them."""
+        values = dict(self.base)
+        for option in self.options:
+            value = self.editors[option.key].get()
+            unset = value == "" or (
+                option.kind == OPTION_NUMBER
+                and option.key not in self.base
+                and value == option.default
+            )
+            if unset:
+                values.pop(option.key, None)
+            else:
+                values[option.key] = value
+        return values
+
+
 @dataclass(frozen=True)
 class Offer:
     """What Add instrument offers: the drivers of instrument models, or the
@@ -251,12 +329,16 @@ class InstrumentDialog(QDialog):
         box_layout = QVBoxLayout(box)
         box_layout.addWidget(self.connection)
         box_layout.addWidget(self.recommended, 0, Qt.AlignRight)
+        self.options = OptionsEditor(session.folders)
+        self.options_box = QGroupBox("Options")
+        QVBoxLayout(self.options_box).addWidget(self.options)
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept_values)
         buttons.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
         layout.addLayout(form)
         layout.addWidget(box)
+        layout.addWidget(self.options_box)
         layout.addWidget(buttons)
         self.driver.currentIndexChanged.connect(self.driver_changed)
         if editing:
@@ -267,6 +349,7 @@ class InstrumentDialog(QDialog):
             self.simulate.setChecked(bool(spec.get(fmt.SIMULATE)))
             self.connection.set_spec(spec.get(fmt.CONNECTION))
             self.ident.setText(instrument_id)
+            self.show_options()
         else:
             self.driver_changed()
 
@@ -297,6 +380,14 @@ class InstrumentDialog(QDialog):
             self.ident.setText(fmt.next_id(self.profile, info.type))
         self.title.setPlaceholderText(info.title)
         self.fill_recommended()
+        self.show_options()
+
+    def show_options(self) -> None:
+        """The chosen driver's options, as the profile has them."""
+        info = self.driver_info()
+        options = info.options if info is not None else ()
+        self.options.set_options(options, self.spec.get(fmt.OPTIONS) or {})
+        self.options_box.setVisible(bool(options))
 
     def fill_recommended(self) -> None:
         info = self.driver_info()
@@ -313,6 +404,11 @@ class InstrumentDialog(QDialog):
         )
         entry[fmt.SIMULATE] = self.simulate.isChecked() or simulated
         entry[fmt.CONNECTION] = None if simulated else self.connection.spec()
+        options = self.options.values()
+        if options:
+            entry[fmt.OPTIONS] = options
+        else:
+            entry.pop(fmt.OPTIONS, None)
         return entry
 
     def new_id(self) -> str:
