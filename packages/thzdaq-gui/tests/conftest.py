@@ -13,9 +13,11 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 EXAMPLE = Path(__file__).parents[3] / "stations" / "2sb.example.yaml"
 
-# tests import EXAMPLE from here; lab_helpers from the tests of core
+# tests import EXAMPLE from here; lab_helpers from the tests of core, served
+# from those of the daemon
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).parents[2] / "thzdaq-core" / "tests"))
+sys.path.insert(0, str(Path(__file__).parents[2] / "thzdaq-daemon" / "tests"))
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -28,6 +30,18 @@ def completion_cache(tmp_path_factory):
             jedi.settings, "cache_directory", str(tmp_path_factory.mktemp("jedi"))
         )
         yield
+
+
+@pytest.fixture(autouse=True)
+def daemons(tmp_path, monkeypatch):
+    """A process a test starts (a script of the library, a console's kernel) finds
+    its daemon by the environment: in a folder of the test, never a daemon of
+    this machine, a person's bench; none is started there unless the test
+    starts it."""
+    from thzdaq_api.host import DIR_ENV, NO_AUTOSTART_ENV
+
+    monkeypatch.setenv(DIR_ENV, str(tmp_path / "daemons"))
+    monkeypatch.setenv(NO_AUTOSTART_ENV, "1")
 
 
 @pytest.fixture(scope="session")
@@ -189,6 +203,21 @@ def connect(bench, tmp_path):
         assembled, origin, kind, window
     )
     assembled.close()
+
+
+@pytest.fixture
+def reachable(connect, profile):
+    """The tests' bench served over HTTP as well, its host file in the test's
+    folder of daemons: a process the test starts (a script of the library,
+    thzdaq agent-setup) reaches it as it reaches a daemon."""
+    from served import serve
+    from thzdaq_api.host import DaemonFiles, write_host
+    from thzdaq_daemon.server import Clients
+
+    server, host = serve(connect(True).assembled, Clients(), str(profile))
+    write_host(DaemonFiles.of(True), host)
+    yield host
+    server.stop()
 
 
 @pytest.fixture

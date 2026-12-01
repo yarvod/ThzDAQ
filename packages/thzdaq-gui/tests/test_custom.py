@@ -2,12 +2,23 @@
 Custom) and Ctrl+K, made from a blank or an example, their forms in the
 drop-down of the bar, run with what their script prints in the Log tab, and
 their scripts in tabs of the Editor dock: saved, checked, completed, changed
-outside, kept by a measurement, closed asking about what is not saved."""
+outside, kept by a measurement, closed asking about what is not saved. A
+script a test runs reaches no daemon outside the tests."""
+
+import dataclasses
+import os
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import msgspec
 import pytest
 from PySide6.QtWidgets import QInputDialog, QMessageBox
+from thzdaq_api import host
 from thzdaq_api.custom import LIBRARY
+from thzdaq_api.daemon import API_VERSION, HostInfo
+from thzdaq_api.measurement_file import read_measurement
+from thzdaq_api.measurements import StartMeasurement, WaitMeasurement
 
 from thzdaq_gui.dock_names import CODE, EDITOR, MEASURE, dock_name
 from thzdaq_gui.review import Source
@@ -20,6 +31,16 @@ from thzdaq import value
 
 settle = value("Settle", 10, unit="ms")
 print("settle", float(settle))
+'''
+
+# A script that measures on the bench: a daemon of this machine
+MEASURES = '''"""Measures"""
+from thzdaq import connect
+
+lab = connect()
+bias = lab["sis_bias_1"]
+with lab.measurement("read", devices=[bias]) as m:
+    m.record("read", voltage=bias.voltage)
 '''
 
 
@@ -106,6 +127,66 @@ def test_a_measurement_runs_from_the_bar_and_logs_what_it_prints(window, wait, l
     shown = log.text.toPlainText()
     assert "settle 0.02" in shown and "Told" in shown
     assert all("custom.told" == r.measurement for r in log.records if r.text in shown)
+
+
+@pytest.fixture
+def outside(tmp_path, monkeypatch):
+    """A daemon of this machine, a person's, outside the tests: its host files
+    in the temp folder a script's process looks in (TMPDIR) when nothing names
+    another, at a server that notes what it is asked."""
+    asked = []
+
+    class Daemon(BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked.append(self.path)
+            self.send_error(503)
+
+        def log_message(self, *args):
+            pass  # not to the tests' output
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Daemon)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    machine = tmp_path / "machine"
+    for simulate in (True, False):
+        files = dataclasses.replace(host.DaemonFiles.of(simulate), directory=machine)
+        host.write_host(
+            files,
+            HostInfo(
+                os.getpid(), server.server_address[1], "theirs", API_VERSION,
+                "theirs", sys.executable, "", None, simulate,
+            ),
+        )  # fmt: skip
+    monkeypatch.setenv("TMPDIR", str(machine))
+    yield asked
+    server.shutdown()
+    server.server_close()
+
+
+def measured(session, library):
+    """custom.measures run from the window, once it ended."""
+    (library / "measures.py").write_text(MEASURES, encoding="utf-8")
+    run = session.lab.call(StartMeasurement(procedure="custom.measures"))
+    return session.lab.call(WaitMeasurement(id=run.id, timeout=30))
+
+
+def test_a_script_a_test_runs_reaches_no_daemon_outside_the_tests(
+    session, library, outside
+):
+    """Its process finds the daemon by its environment: a person's bench
+    running on this machine is never the one a test measures on."""
+    done = measured(session, library)
+    assert outside == []  # nothing asked it
+    told = done.error + read_measurement(done.path).metadata.get("traceback", "")
+    assert done.status == "failed" and "No simulator daemon runs" in told, told
+
+
+def test_a_script_measures_on_the_tests_bench_when_it_is_reachable(
+    session, library, reachable
+):
+    done = measured(session, library)
+    assert done.status == "completed", done.error
+    (record,) = read_measurement(done.path).records("read")
+    assert record["voltage"] == pytest.approx(0, abs=1e-3)
 
 
 def test_the_tab_of_a_library_script_chooses_its_measurement(

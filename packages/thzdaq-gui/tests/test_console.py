@@ -32,11 +32,9 @@ FAILING = "def broken(x):\n    return 1 / x\n\nbroken(0)\n"
 
 @pytest.fixture(autouse=True)
 def apart(monkeypatch, tmp_path):
-    """Kernels keep IPython's history here, and find no daemon: their opening
-    says so at once (a traceback)."""
+    """Kernels keep IPython's history here, and find no daemon (conftest):
+    their opening says so at once (a traceback)."""
     monkeypatch.setattr(host, "user_dir", lambda: tmp_path / "user")
-    monkeypatch.setenv(host.DIR_ENV, str(tmp_path / "daemons"))
-    monkeypatch.setenv(host.NO_AUTOSTART_ENV, "1")
 
 
 class Session(QObject):

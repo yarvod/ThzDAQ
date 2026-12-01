@@ -170,7 +170,11 @@ def test_a_workspace_that_expects_another_profile_asks_to_switch(
     assert len(asked) == 1
 
 
-def test_a_new_workspace_is_made_and_opened(window, session, monkeypatch, tmp_path):
+def test_a_new_workspace_is_made_and_opened(
+    window, session, monkeypatch, tmp_path, reachable
+):
+    """Agents work in it: thzdaq agent-setup, a process of its own, asks the
+    tests' bench where its library is."""
     folder = tmp_path / "new"
 
     def filled(dialog):

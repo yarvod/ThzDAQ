@@ -5,7 +5,6 @@ stream, and a client of another process keeps the daemon at the window's exit.""
 import subprocess
 import sys
 import threading
-from pathlib import Path
 
 import msgspec
 import pytest
@@ -14,9 +13,6 @@ from thzdaq_api.errors import LabError
 from thzdaq_api.measurements import StartMeasurement
 from thzdaq_api.procedures import CURRENT_VS_VOLTAGE
 from thzdaq_api.remote import RemoteLab
-
-# The daemon's tests serve it in a process: Served
-sys.path.insert(0, str(Path(__file__).parents[2] / "thzdaq-daemon" / "tests"))
 
 AGENT = "mcp:claude"
 # A client of another process: it listens until its input ends
