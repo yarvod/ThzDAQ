@@ -212,13 +212,16 @@ class WriteCustom(Operation[CustomCheck]):
 
 class RenameCustom(Operation[CustomInfo]):
     """Rename a script of the library: custom.<script> becomes custom.<to>
-    (letters, digits and _, from a letter; not one the library has). Refused
-    while it runs. Measurements made with it keep its old name. A person sees
-    it first when an agent asks."""
+    (letters, digits and _, from a letter; not one the library has), and
+    title, when given, is the title it is listed with from now on (the
+    first line of its script's docstring; to the same as script changes only
+    the title). Refused while it runs. Measurements made with it keep its
+    old name and title. A person sees it first when an agent asks."""
 
     rights = Rights.LIBRARY
     script: str
     to: str
+    title: Optional[str] = None
 
 
 class DeleteCustom(Operation[CustomInfo]):
@@ -345,3 +348,97 @@ def title_of(text: str, name: str) -> Tuple[str, str]:
         doc = ""
     title, _, about = doc.partition("\n")
     return title.strip() or name, about.strip()
+
+
+# A string literal as it opens: its prefix and quotes (a docstring is no
+# bytes and no f-string)
+OPENING = re.compile(r"""([rRuU]?)(\"\"\"|'''|"|')""")
+LINE_ENDS = re.compile(r"\r\n|\r|\n")
+QUOTE = '"'  # of a docstring written anew
+CANNOT_TITLE = (
+    "Its docstring cannot take this title as it is written: change the first"
+    " line of its docstring in the script"
+)
+
+
+def _starts(text: str) -> List[int]:
+    """Where each line of a text starts, as ast numbers them (from 1)."""
+    return [0, *(found.end() for found in LINE_ENDS.finditer(text))]
+
+
+def _at(text: str, starts: List[int], line: int, column: int) -> int:
+    """The index in text of ast's line and column (a column counts bytes)."""
+    start = starts[line - 1]
+    return start + len(text[start:].encode("utf-8")[:column].decode("utf-8"))
+
+
+def _first_line(statement: ast.stmt) -> int:
+    """The line a statement starts on, its decorators first."""
+    if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return min([statement.lineno, *(d.lineno for d in statement.decorator_list)])
+    return statement.lineno
+
+
+def _escaped(title: str, quote: str, raw: bool = False) -> str:
+    """A title as a string literal written with that quote holds it."""
+    if not raw:
+        return title.replace("\\", "\\\\").replace(quote, "\\" + quote)
+    if "\\" in title or quote in title:
+        raise ValueError(CANNOT_TITLE)
+    return title
+
+
+def _retitled(literal: str, title: str) -> str:
+    """A docstring as it is written with its first line of text replaced
+    (after the blank lines before it), to where that line ends."""
+    opening = OPENING.match(literal)
+    prefix, quote = opening.groups()
+    start = opening.end()
+    while start < len(literal) and literal[start] in " \t\f\r\n":
+        start += 1
+    end = start
+    while end < len(literal) and literal[end] not in "\r\n":
+        if literal.startswith(quote, end):
+            break
+        end += 2 if literal[end] == "\\" else 1
+    end = start + len(literal[start:end].rstrip())
+    shown = _escaped(title, quote[0], raw=prefix.lower() == "r")
+    return literal[:start] + shown + literal[end:]
+
+
+def titled(text: str, title: str) -> str:
+    """A script's text with another title (title_of): the first line of its
+    docstring replaced where it is written, the rest as it was; a docstring
+    of the title alone before its first statement when it has none.
+    ValueError for an empty title, a text that is no Python, or a docstring
+    that cannot take the title where it is written."""
+    title = " ".join(title.split())
+    if not title:
+        raise ValueError("A measurement's title is a line of text")
+    try:
+        tree = ast.parse(text)
+    except SyntaxError as e:
+        raise ValueError(
+            f"Its script is no Python (line {e.lineno}: {e.msg}); its title is"
+            " the first line of its docstring"
+        ) from None
+    starts = _starts(text)
+    first = tree.body[0] if tree.body else None
+    docstring = f"{QUOTE * 3}{_escaped(title, QUOTE)}{QUOTE * 3}\n"
+    if (
+        isinstance(first, ast.Expr)
+        and isinstance(first.value, ast.Constant)
+        and isinstance(first.value.value, str)
+    ):
+        start = _at(text, starts, first.lineno, first.col_offset)
+        end = _at(text, starts, first.end_lineno, first.end_col_offset)
+        changed = text[:start] + _retitled(text[start:end], title) + text[end:]
+    elif first is None:  # comments alone, or nothing
+        ended = not text or text.endswith(("\n", "\r"))
+        changed = text + ("" if ended else "\n") + docstring
+    else:
+        at = starts[_first_line(first) - 1]
+        changed = text[:at] + docstring + "\n" + text[at:]
+    if title_of(changed, "") != (title, title_of(text, "")[1]):
+        raise ValueError(CANNOT_TITLE)
+    return changed

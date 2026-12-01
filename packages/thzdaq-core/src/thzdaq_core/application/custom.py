@@ -37,6 +37,7 @@ from thzdaq_api.custom import (
     file_name,
     procedure_name,
     title_of,
+    titled,
     valid_name,
 )
 from thzdaq_api.errors import ErrorCode, LabError
@@ -202,17 +203,28 @@ class CustomMeasurements:
         self.library.write(named(name), text)
         return self.refresh()[name]
 
-    def rename(self, name: str, to: str) -> CustomInfo:
-        """The script under another name, described; LabError for a script
-        the library has not, a name no file takes or one taken."""
-        self.text(name)
-        if to in self.refresh():
-            raise LabError(
-                ErrorCode.INVALID_ARGUMENTS,
-                f"custom.{to} exists",
-                "another name, or delete_custom it first",
-            )
-        self.library.rename(name, named(to))
+    def rename(self, name: str, to: str, title: Optional[str] = None) -> CustomInfo:
+        """The script under another name (the same: only retitled), with
+        another title when one is given (the first line of its docstring),
+        described; LabError for a script the library has not, a name no file
+        takes, one taken or a title its docstring cannot take."""
+        text = self.text(name).text
+        changed = text
+        if title is not None and " ".join(title.split()) != title_of(text, name)[0]:
+            try:
+                changed = titled(text, title)
+            except ValueError as e:
+                raise LabError(ErrorCode.INVALID_ARGUMENTS, str(e)) from None
+        if to != name:
+            if to in self.refresh():
+                raise LabError(
+                    ErrorCode.INVALID_ARGUMENTS,
+                    f"custom.{to} exists",
+                    "another name, or delete_custom it first",
+                )
+            self.library.rename(name, named(to))
+        if changed != text:
+            self.library.write(to, changed)
         return info(self.refresh()[to])
 
     def remove(self, name: str) -> CustomInfo:

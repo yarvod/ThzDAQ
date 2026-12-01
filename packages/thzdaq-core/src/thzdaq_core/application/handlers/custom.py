@@ -116,13 +116,22 @@ class RenameCustom(Handler[api.RenameCustom, api.CustomInfo]):
 
     def handle(self, args, origin):
         not_running(self.runs, args.script)
-        return self.customs.rename(args.script, args.to)
+        return self.customs.rename(args.script, args.to, args.title)
 
     def approval(self, args, origin):
+        changes, kept = [], []
+        if args.to != args.script:
+            changes.append(
+                f"{procedure_name(args.script)} becomes {procedure_name(args.to)}"
+            )
+            kept.append("name")
+        if args.title is not None:
+            changes.append(f"its title becomes {args.title!r}")
+            kept.append("title")
+        kept_old = " and ".join(kept or ["name"])
         return Ask(
             f"Rename measurement {args.script}",
-            f"{procedure_name(args.script)} becomes {procedure_name(args.to)};"
-            " measurements made with it keep the old name",
+            "; ".join([*changes, f"measurements made with it keep the old {kept_old}"]),
         )
 
 

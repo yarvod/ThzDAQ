@@ -413,6 +413,25 @@ class TestGraphs:
         assert xs == pytest.approx([2.1, 2.2]) and data[0, 1] == 50.0
         assert np.isnan(data[1, 1])
 
+    def test_map_levels_fit_a_saved_run_and_stay_through_its_snapshot(self, hub):
+        run = Measurement("two_sb.bias_optimization", id=5)
+        for v1, tn in ((2.1e-3, 40.0), (2.2e-3, 60.0), (2.3e-3, 80.0)):
+            run.append(
+                "map",
+                {"sis1_voltage_set": v1, "sis2_voltage_set": 2.1e-3, "tn_upper": tn},
+            )
+        hub.show_measurement(run, TwoSbOptimization.plots)
+        graph = hub.graph("Tn upper")
+        assert graph.levels() == (40.0, 80.0)  # all its cells, not the first
+        graph.scale.region.setRegion((50.0, 70.0))  # a person's
+        hub.clear_measurement(run)  # its records told again
+        for record in run.records("map"):
+            hub.feed(run, TwoSbOptimization.plots, "map", record)
+        assert graph.levels() == (50.0, 70.0)
+        hub.clear(["Tn upper"])  # Clear forgets them
+        hub.feed(run, TwoSbOptimization.plots, "map", run.records("map")[2])
+        assert graph.levels()[0] < 80.0 < graph.levels()[1]
+
     def test_saved_measurement_and_manual_curves(self, hub):
         measurement = iv_measurement()
         assert hub.show_measurement(measurement, IVCurve.plots) == ["I-V"]

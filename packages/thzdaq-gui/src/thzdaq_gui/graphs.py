@@ -473,9 +473,82 @@ def nearest(cells: List[float], value: float) -> Optional[int]:
     return index if abs(cells[index] - value) <= step / 2 else None
 
 
+def span(values: np.ndarray) -> Tuple[float, float]:
+    """The levels that take in these values: their least and greatest; one
+    value alone is in the middle of a span around it."""
+    low, high = float(values.min()), float(values.max())
+    if low == high:
+        half = abs(low) / 10 or 0.5
+        low, high = low - half, high + half
+    return low, high
+
+
+def faint(color: str, alpha: int) -> QtGui.QColor:
+    """A colour of the theme, seen through."""
+    found = QtGui.QColor(color)
+    found.setAlpha(alpha)
+    return found
+
+
+class LevelScale(pg.HistogramLUTItem):
+    """The colour scale of a map: the histogram of its values beside the
+    theme's colour map, and over the histogram the region of the levels the
+    colours span, dragged by a person or fitted (fit); nothing else moves it.
+
+    pyqtgraph's item draws the counts of 500 bins (spikes over the few cells
+    of a map) and fits the levels to an image when told; here imageChanged
+    draws the finite values in bins numpy chooses for their number, as steps,
+    and leaves the levels. The colour map stays as the theme has it: its
+    ticks are hidden and it takes no clicks (no menu of maps, no ticks added).
+    """
+
+    def __init__(self, image: pg.ImageItem):
+        super().__init__()
+        self.gradient.setColorMap(pg.colormap.get(theme.COLOR_MAP))
+        self.gradient.showTicks(False)
+        self.gradient.setAcceptedMouseButtons(Qt.NoButton)
+        self.region.setBrush(faint(theme.TEXT, 30))
+        self.region.setHoverBrush(faint(theme.TEXT, 50))
+        for line in self.region.lines:
+            line.setPen(pg.mkPen(theme.ACCENT))
+            line.setHoverPen(pg.mkPen(theme.ACCENT, width=3))
+        histogram = theme.COLORS[1]
+        self.fillHistogram(color=faint(histogram, 160))
+        self.plot.setPen(pg.mkPen(histogram))
+        self.setImageItem(image)
+
+    def imageChanged(self, autoLevel=False, autoRange=False) -> None:
+        """The histogram of the image as it is now (none of no image); the
+        levels stay."""
+        image = self.imageItem().image
+        values = np.empty(0) if image is None else image[np.isfinite(image)]
+        if not values.size:
+            self.plot.setData([], [], stepMode=None)  # no edges around no counts
+            return
+        counts, edges = np.histogram(values, bins="auto")
+        self.plot.setData(edges, counts, stepMode="center")
+
+    def levels(self) -> Tuple[float, float]:
+        low, high = self.getLevels()
+        return float(low), float(high)
+
+    def fit(self, values: np.ndarray) -> None:
+        """The levels span these values, and the histogram shows them all."""
+        self.setLevels(*span(values))
+        self.autoHistogramRange()
+
+
 class MapGraphWidget(QWidget):
-    """z over an x/y grid (2SB bias optimization), with a colour bar of its
-    z scale. While a run fills it, a ring marks the cell it measured last."""
+    """z over an x/y grid (2SB bias optimization), with the histogram of its
+    values beside its colour scale. While a run fills it, a ring marks the
+    cell it measured last.
+
+    The levels the colours span are fitted once, when the map first shows
+    values (a saved measurement all at once, a run its first cell), and then
+    stay as they are while cells come in: a person drags them over the
+    histogram, Auto fits them to the map as it is now, Clear forgets them
+    with the cells (the next values are fitted again).
+    """
 
     icon = "grid"
     custom = False  # never made with New graph…
@@ -499,8 +572,12 @@ class MapGraphWidget(QWidget):
         self.btnRange = tool_button(
             "fit-to-screen-outline", "Auto range", self.auto_range
         )
-        bar.addWidget(self.btnClear)
-        bar.addWidget(self.btnRange)
+        self.btnLevels = theme.tool_button(
+            "Auto", "arrow-expand-vertical",
+            "Fit the colour levels to the values on the map now", self.fit_levels,
+        )  # fmt: skip
+        for button in (self.btnClear, self.btnRange, self.btnLevels):
+            bar.addWidget(button)
         bar.addStretch()
         if editable:
             self.btnEdit, self.btnDelete = edit_buttons(self, bar)
@@ -511,13 +588,8 @@ class MapGraphWidget(QWidget):
         self.plot.setLabel("left", spec.y_label)
         self.image = pg.ImageItem()
         self.plot.addItem(self.image)
-        # Only the scale of z: nothing to drag, no histogram beside it
-        self.colors = pg.ColorBarItem(
-            values=(0, 1), width=12, colorMap=pg.colormap.get("turbo"),
-            interactive=False, colorMapMenu=False,
-        )  # fmt: skip
-        self.colors.setImageItem(self.image)
-        self.view.addItem(self.colors)
+        self.scale = LevelScale(self.image)
+        self.view.addItem(self.scale)
         self.current = pg.ScatterPlotItem(
             size=12, symbol="o", brush=None, pen=pg.mkPen(theme.TEXT, width=2)
         )
@@ -525,6 +597,7 @@ class MapGraphWidget(QWidget):
         self.plot.addItem(self.current)
         layout.addWidget(self.view, 1)
         self.values: Dict[Tuple[float, float], float] = {}
+        self.fitted = False  # the levels were fitted since it was cleared
         self.cursor = CursorTag(self.view, self.plot, self.z_text)
 
     def shown_title(self) -> str:
@@ -551,12 +624,31 @@ class MapGraphWidget(QWidget):
         return f"{data[i, j]:.6g} {self.spec.z_label}".rstrip()
 
     def clear(self) -> None:
+        """No cells, and no levels: the next values are fitted."""
+        self.remove_cells()
+        self.fitted = False
+
+    def remove_cells(self) -> None:
+        """No cells; the levels stay (a run's cells told again from its
+        snapshot keep the levels a person chose)."""
         self.values.clear()
         self.image.clear()
+        self.scale.imageChanged()  # ImageItem.clear tells no one
         self.end()
 
     def auto_range(self) -> None:
         self.plot.enableAutoRange()
+
+    def levels(self) -> Tuple[float, float]:
+        """The values the colours span, from the first to the last."""
+        return self.scale.levels()
+
+    def fit_levels(self) -> None:
+        """The levels span the values on the map now (Auto)."""
+        finite = self.finite()
+        if finite.size:
+            self.scale.fit(finite)
+            self.fitted = True
 
     def add_record(self, record, live: bool = False) -> None:
         """A cell; live: of a run going on, marked as the one measured last."""
@@ -568,6 +660,18 @@ class MapGraphWidget(QWidget):
         self.redraw()
         if live:
             self.current.setData([x], [y])
+
+    def show_records(self, records: Iterable[Dict[str, Any]]) -> None:
+        """A whole measurement in place of what the map showed, its levels
+        fitted to it."""
+        self.remove_cells()
+        for record in records:
+            point = self.spec.point(record)
+            if point is not None:
+                x, y, z = point
+                self.values[x, y] = z
+        self.fitted = False
+        self.redraw()
 
     def end(self) -> None:
         """Its run ended: no cell is measured now."""
@@ -581,22 +685,24 @@ class MapGraphWidget(QWidget):
             data[xs.index(x), ys.index(y)] = z
         return xs, ys, data
 
+    def finite(self) -> np.ndarray:
+        """The values of its cells that are numbers."""
+        values = np.fromiter(self.values.values(), float, len(self.values))
+        return values[np.isfinite(values)]
+
     def redraw(self) -> None:
         xs, ys, data = self.grid()
-        finite = data[np.isfinite(data)]
-        if not finite.size:
+        if not np.isfinite(data).any():
             return
-        low, high = float(finite.min()), float(finite.max())
-        if low == high:
-            low, high = low - 0.5, high + 0.5
         self.image.setImage(data, autoLevels=False)
-        self.colors.setLevels((low, high))
         step_x = xs[1] - xs[0] if len(xs) > 1 else 1.0
         step_y = ys[1] - ys[0] if len(ys) > 1 else 1.0
         transform = QtGui.QTransform()
         transform.translate(xs[0] - step_x / 2, ys[0] - step_y / 2)
         transform.scale(step_x, step_y)
         self.image.setTransform(transform)
+        if not self.fitted:
+            self.fit_levels()
 
 
 def release_anchors(scene) -> None:
@@ -834,7 +940,7 @@ class GraphHub(QObject):
         if isinstance(widget, MapGraphWidget):
             if self._map_runs.get(title) != measurement:
                 return False
-            widget.clear()
+            widget.remove_cells()
             return True
         keys = [key for key in widget.points if key[0] == measurement]
         for key in keys:
@@ -1093,9 +1199,7 @@ class GraphHub(QObject):
             widget = self.graph(spec.title)
             if isinstance(widget, MapGraphWidget):
                 self._map_runs[spec.title] = measurement.id
-                widget.clear()
-                for record in measurement.records(spec.table):
-                    widget.add_record(record)
+                widget.show_records(measurement.records(spec.table))
             else:
                 widget.add_columns(
                     measurement, spec.table, spec.x, spec.y, spec.group_by,

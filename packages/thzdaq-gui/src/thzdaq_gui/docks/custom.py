@@ -1,10 +1,10 @@
 """The form of one of the bench's own measurements (custom.<name>): as a
 built-in one's (devices, parameters), with its script a click away (Code),
-Rename and Delete (its script kept in the library's history; neither while
-it runs) and where each plot it declares is drawn (Graphs: a graph of its
-own or one of the window's, into= of the script first). What the script
-prints during a run goes to the Log tab, line by line, marked with the
-measurement.
+Rename (its name and title at once) and Delete (its script kept in the
+library's history; neither while it runs) and where each plot it declares
+is drawn (Graphs: a graph of its own or one of the window's, into= of the
+script first). What the script prints during a run goes to the Log tab,
+line by line, marked with the measurement.
 
 Saving the script describes it anew: the form follows (after the run, when
 one goes on); a script that cannot be described shows why, and its Code.
@@ -16,16 +16,18 @@ from typing import Callable, Dict, Optional, Tuple
 import msgspec
 from PySide6.QtWidgets import (
     QComboBox,
+    QDialog,
+    QDialogButtonBox,
     QFormLayout,
     QHBoxLayout,
-    QInputDialog,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
-from thzdaq_api.custom import file_name
+from thzdaq_api.custom import file_name, valid_name
 from thzdaq_api.errors import LabError
 from thzdaq_api.measurements import PlotInfo, ProcedureInfo, ProcedureSummary
 
@@ -40,6 +42,7 @@ logger = logging.getLogger(__name__)
 OpenCode = Callable[[str, int], None]
 RENAME, DELETE = "Rename", "Delete"
 NAME_ASKED = "Name (custom.<name>):"  # of a measurement of the library
+TITLE_ASKED = "Title:"  # the first line of its script's docstring
 
 
 def last_line(error: str) -> str:
@@ -109,6 +112,43 @@ class GraphChoice(QWidget):
         return plot.into if combo is None else combo.currentData()
 
 
+class RenameDialog(QDialog):
+    """The name of one of the bench's own measurements (its script's,
+    custom.<name>) and its title (the first line of its docstring), changed
+    in one go; OK once the name is one a file takes and the title is not
+    empty."""
+
+    def __init__(self, procedure: str, name: str, title: str, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(f"{RENAME} {procedure}")
+        self.title_was = title
+        self.name = QLineEdit(name)
+        self.title = QLineEdit(title)
+        form = QFormLayout()
+        form.addRow(NAME_ASKED, self.name)
+        form.addRow(TITLE_ASKED, self.title)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        self.ok = buttons.button(QDialogButtonBox.Ok)
+        layout = QVBoxLayout(self)
+        layout.addLayout(form)
+        layout.addWidget(buttons)
+        for field in (self.name, self.title):
+            field.textChanged.connect(self._check)
+        self.title.setMinimumWidth(self.fontMetrics().horizontalAdvance("x" * 40))
+        self._check()
+
+    def chosen(self) -> Tuple[str, Optional[str]]:
+        """The name and the title typed; the title None when it stays."""
+        title = " ".join(self.title.text().split())
+        return self.name.text().strip(), None if title == self.title_was else title
+
+    def _check(self) -> None:
+        name, title = self.name.text().strip(), self.title.text().strip()
+        self.ok.setEnabled(valid_name(name) and bool(title))
+
+
 class CustomMeasureForm(MeasureForm):
     def __init__(self, session, hub, procedure: str, open_code: OpenCode, parent=None):
         self.open_code = open_code
@@ -154,7 +194,9 @@ class CustomMeasureForm(MeasureForm):
         self.btnCode.clicked.connect(lambda: self.open_code(self.procedure_name, 0))
         row.addWidget(self.btnCode)
         self.btnRename = QPushButton(theme.icon("pencil-outline"), f"{RENAME}…")
-        self.btnRename.setToolTip("Another name of the measurement and its script")
+        self.btnRename.setToolTip(
+            "Another name of the measurement and its script, another title"
+        )
         self.btnRename.clicked.connect(self.rename)
         row.addWidget(self.btnRename)
         self.btnDelete = QPushButton(theme.icon("delete-outline"), f"{DELETE}…")
@@ -208,15 +250,15 @@ class CustomMeasureForm(MeasureForm):
         return file_name(self.procedure_name)
 
     def rename(self) -> None:
-        to, ok = QInputDialog.getText(
-            self, f"{RENAME} {self.procedure_name}", NAME_ASKED,
-            text=self.script,
-        )  # fmt: skip
-        to = to.strip()
-        if not ok or not to or to == self.script:
+        title = self.about.title if self.about else self.procedure_name
+        dialog = RenameDialog(self.procedure_name, self.script, title, self)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        to, title = dialog.chosen()
+        if to == self.script and title is None:
             return
         try:
-            self.session.rename_custom(self.script, to)
+            self.session.rename_custom(self.script, to, title)
         except LabError as e:
             QMessageBox.warning(self, RENAME, str(e))
 

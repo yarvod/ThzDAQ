@@ -306,6 +306,31 @@ def test_a_script_is_renamed_and_deleted_kept_to_take_back(lab):
     assert not any(p.name == "custom.told_again" for p in lab.call(ListProcedures()))
 
 
+def test_a_script_is_renamed_and_retitled_in_one_go_or_only_retitled(lab):
+    saved(lab, "pv", PV)
+    renamed = lab.call(RenameCustom(script="pv", to="pv_loads", title="P-V loads"))
+    assert (renamed.procedure, renamed.title) == ("custom.pv_loads", "P-V loads")
+    text = (library(lab) / "pv_loads.py").read_text(encoding="utf-8")
+    assert text == PV.replace("P-V hot/cold", "P-V loads", 1)
+    assert not (library(lab) / "pv.py").exists()
+    assert summary(lab, "pv_loads").title == "P-V loads"
+    # The same name: only its title; none given: nothing changes
+    retitled = lab.call(RenameCustom(script="pv_loads", to="pv_loads", title="IF"))
+    assert (retitled.name, retitled.title) == ("pv_loads", "IF")
+    assert summary(lab, "pv_loads").description == (
+        "IF power against bias on both loads."
+    )
+    same = lab.call(RenameCustom(script="pv_loads", to="pv_loads"))
+    assert same.sha256 == retitled.sha256
+    # A title its script cannot take: refused before anything changes
+    for title in ("  ", "a\\b"):
+        saved(lab, "raw", 'r"""Raw"""\n')
+        with pytest.raises(LabError) as caught:
+            lab.call(RenameCustom(script="raw", to="raw_again", title=title))
+        assert caught.value.code == ErrorCode.INVALID_ARGUMENTS
+        assert (library(lab) / "raw.py").exists()
+
+
 def test_a_script_is_not_renamed_or_deleted_while_it_runs(lab):
     lab.assembled.scripts.grace = 0.2
     saved(lab, "slow", '"""Slow"""\nimport time\ntime.sleep(60)\n')
@@ -329,13 +354,24 @@ def test_an_agents_rename_and_delete_are_shown_to_a_person_first(lab_as, lab):
     saved(lab, "told", TOLD)
     window = Window(lab_as(GUI))
     try:
-        for operation, title in (
-            (RenameCustom(script="told", to="other"), "Rename measurement told"),
-            (DeleteCustom(script="told"), "Delete measurement told"),
-        ):
+        retitle = RenameCustom(script="told", to="told", title="Said")
+        for operation, title, text in (
+            (
+                RenameCustom(script="told", to="other"), "Rename measurement told",
+                "custom.told becomes custom.other; measurements made with it"
+                " keep the old name",
+            ),
+            (
+                retitle, "Rename measurement told",
+                "its title becomes 'Said'; measurements made with it keep the"
+                " old title",
+            ),
+            (DeleteCustom(script="told"), "Delete measurement told", None),
+        ):  # fmt: skip
             thread, done = calling(lab_as("mcp:claude"), operation)
             approval = window.asked()
             assert approval.title == title
+            assert text is None or approval.text == text
             window.answer(allowed=False, text="keep it")
             thread.join(5)
             assert done["error"].code == ErrorCode.DENIED

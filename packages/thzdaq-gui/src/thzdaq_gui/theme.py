@@ -31,6 +31,8 @@ COLORS = (
     "#f39c12", "#4fc3f7", "#81c784", "#e57373", "#ba68c8",
     "#ffd54f", "#4db6ac", "#f06292", "#aed581", "#90a4ae",
 )  # fmt: skip
+# The colours of a map's values, low to high (a pyqtgraph colour map)
+COLOR_MAP = "turbo"
 
 RESOURCES = Path(__file__).parent / "resources"
 # Arrows of spin and combo boxes in TEXT, ACCENT (hover) and MUTED (disabled):

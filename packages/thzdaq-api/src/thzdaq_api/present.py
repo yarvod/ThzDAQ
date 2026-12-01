@@ -213,7 +213,7 @@ def custom_text(found: CustomText) -> str:
 
 
 def renamed(found: CustomInfo) -> str:
-    return f"now {found.procedure}: {found.path}"
+    return f"now {found.procedure} {found.title!r}: {found.path}"
 
 
 def deleted(found: CustomInfo) -> str:

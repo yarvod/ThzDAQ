@@ -298,10 +298,12 @@ async def test_an_agent_writes_checks_and_lists_the_benchs_own_measurements(
         assert "custom.scan: Scan. A short bias sweep." in procedures
         renamed = await answering(
             window,
-            client.call_tool("rename_custom", {"script": "scan", "to": "sweep"}),
+            client.call_tool(
+                "rename_custom", {"script": "scan", "to": "sweep", "title": "Sweep"}
+            ),
             allowed=True,
         )
-        assert text(renamed).startswith("now custom.sweep: ")
+        assert text(renamed).startswith("now custom.sweep 'Sweep': ")
         deleted = await answering(
             window, client.call_tool("delete_custom", {"script": "sweep"}), allowed=True
         )

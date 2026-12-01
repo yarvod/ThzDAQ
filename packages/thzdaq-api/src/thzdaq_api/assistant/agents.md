@@ -101,7 +101,7 @@ do is seen in the window, and what you change waits for the person's consent.
 | `list_custom`, `read_custom` | the bench's own measurements: their scripts |
 | `check_custom(script, text)` | what is wrong with a script, by line; the form it declares |
 | `write_custom(script, text)` | save a script of the library; a person allows it |
-| `rename_custom(script, to)`, `delete_custom(script)` | rename a script of the library, delete it (kept in `.history/`); a person allows it |
+| `rename_custom(script, to, title?)`, `delete_custom(script)` | rename a script of the library, retitle it (`title`: what it is listed as, its docstring's first line), delete it (kept in `.history/`); a person allows it |
 | `ask_user`, `wait_answer` | a question to the person at the bench |
 | `ui_state` | what the ThzDAQ window shows: docks, the bar on top, the chosen measurement's form |
 | `ui_open(place)`, `ui_highlight(anchor, text)` | show a dock or a measurement; point at a place with a short text |

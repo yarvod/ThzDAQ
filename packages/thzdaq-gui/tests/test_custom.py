@@ -6,10 +6,11 @@ outside, kept by a measurement, closed asking about what is not saved."""
 
 import msgspec
 import pytest
-from PySide6.QtWidgets import QInputDialog, QMessageBox
+from PySide6.QtWidgets import QDialog, QInputDialog, QMessageBox
 from thzdaq_api.custom import LIBRARY
 
 from thzdaq_gui.dock_names import CODE, EDITOR, MEASURE, dock_name
+from thzdaq_gui.docks.custom import RenameDialog
 from thzdaq_gui.review import Source
 
 TOLD = '''"""Told
@@ -39,6 +40,25 @@ def named(monkeypatch):
         "getText",
         lambda *a, **k: (answer["name"] or k["text"], answer["ok"]),
     )
+    return answer
+
+
+@pytest.fixture
+def renaming(monkeypatch):
+    """What a person types into the rename form of a measurement: its name
+    and title (None: as the form shows them); OK only when it is enabled."""
+    answer = {"name": None, "title": None}
+
+    def typed(dialog):
+        for field, text in (
+            (dialog.name, answer["name"]),
+            (dialog.title, answer["title"]),
+        ):
+            if text is not None:
+                field.setText(text)
+        return QDialog.Accepted if dialog.ok.isEnabled() else QDialog.Rejected
+
+    monkeypatch.setattr(RenameDialog, "exec", typed)
     return answer
 
 
@@ -199,7 +219,7 @@ def test_tabs_close_by_their_button_or_a_middle_click(window, library, monkeypat
 
 
 def test_its_form_renames_and_deletes_a_measurement_its_tab_follows(
-    window, wait, named, library, monkeypatch
+    window, wait, renaming, library, monkeypatch
 ):
     warned = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warned.append(a[2]))
@@ -211,7 +231,7 @@ def test_its_form_renames_and_deletes_a_measurement_its_tab_follows(
     widget = tab_of(window, told)
     widget.editor.insertPlainText("# not saved\n")
     # Renamed: its tab follows with what was typed, the bar chooses it
-    named["name"] = "told_again"
+    renaming["name"] = "told_again"
     form.btnRename.click()
     again = library / "told_again.py"
     assert again.exists() and not told.exists()
@@ -223,14 +243,14 @@ def test_its_form_renames_and_deletes_a_measurement_its_tab_follows(
     assert "custom.told" not in bar.items
     widget.save()  # into its new file
     wait(lambda: "# not saved" in again.read_text(encoding="utf-8"), timeout=10)
-    # A name taken or no name is refused, told
+    # A name taken is refused, told; no name is not taken by the form
     (library / "other.py").write_text(TOLD, encoding="utf-8")
     form = appears(window, wait, "custom.told_again")
     appears(window, wait, "custom.other")
     for name in ("other", "2bad"):
-        named["name"] = name
+        renaming["name"] = name
         form.btnRename.click()
-    assert "custom.other exists" in warned[0] and "'2bad'" in warned[1]
+    assert len(warned) == 1 and "custom.other exists" in warned[0]
     assert again.exists()
     # Deleted: kept in the library's history, its tab closes, out of the bar
     form.btnDelete.click()
@@ -248,6 +268,55 @@ def test_its_form_renames_and_deletes_a_measurement_its_tab_follows(
     assert "custom.other is deleted" in warned[-1]
     tab_of(window, other).save()
     wait(lambda: other.exists() and "# mine" in other.read_text(), timeout=10)
+
+
+def test_the_rename_form_takes_a_name_a_file_takes_and_a_title(app):
+    dialog = RenameDialog("custom.told", "told", "Told")
+    assert dialog.ok.isEnabled() and dialog.chosen() == ("told", None)
+    for name, title, enabled in (
+        ("2bad", "Told", False), ("", "Told", False), ("told", "  ", False),
+        (" told_again ", " Told  again ", True),
+    ):  # fmt: skip
+        dialog.name.setText(name)
+        dialog.title.setText(title)
+        assert dialog.ok.isEnabled() == enabled, (name, title)
+    assert dialog.chosen() == ("told_again", "Told again")
+    dialog.title.setText("Told ")  # as it was: the title stays
+    assert dialog.chosen() == ("told_again", None)
+    dialog.close()
+
+
+def test_a_measurement_renamed_with_its_title_is_listed_by_it(
+    window, wait, renaming, library
+):
+    bar, told = window.runBar, library / "told.py"
+    told.write_text(TOLD, encoding="utf-8")
+    form = appears(window, wait, "custom.told")
+    window.code.open(told)
+    widget = tab_of(window, told)
+    # Its name and title in one go: its docstring's first line is the title
+    renaming.update(name="said", title="Said aloud")
+    form.btnRename.click()
+    said = library / "said.py"
+    assert said.read_text(encoding="utf-8") == TOLD.replace("Told", "Said aloud", 1)
+    form = appears(window, wait, "custom.said")
+    wait(lambda: bar.items["custom.said"].text() == "Said aloud", timeout=10)
+    assert form.titleLabel.text() == "Said aloud"
+    (entry,) = [
+        e for e in window.places.listed() if e.name == dock_name(MEASURE, "custom.said")
+    ]
+    assert entry.title == "Said aloud"
+    # Its open tab takes the file as the rename wrote it: a change to look at
+    assert tab_of(window, said) is widget
+    assert widget.editor.review is not None
+    assert widget.editor.review.source == Source.OUTSIDE
+    assert widget.text == said.read_text(encoding="utf-8")
+    # Only its title: the same name
+    renaming.update(name=None, title="Said again")
+    form.btnRename.click()
+    wait(lambda: bar.items["custom.said"].text() == "Said again", timeout=10)
+    assert said.read_text(encoding="utf-8").startswith('"""Said again\n')
+    assert window.measures.form("custom.said").titleLabel.text() == "Said again"
 
 
 def test_an_example_goes_into_the_library_under_a_free_name(

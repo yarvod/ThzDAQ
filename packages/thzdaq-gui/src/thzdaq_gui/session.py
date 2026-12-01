@@ -93,7 +93,8 @@ class Session(QObject):
     procedures_changed = Signal()  # the bench's own measurements changed
     config_changed = Signal()  # the profile was edited: devices may differ
     leases_changed = Signal()  # measurements took or gave back devices
-    # One of the bench's own renamed here: its script's file as it was, CustomInfo
+    # One of the bench's own renamed here (its name, title or both): its script's
+    # file as it was, CustomInfo
     custom_renamed = Signal(str, object)
     custom_deleted = Signal(str)  # one deleted here: its script's file as it was
 
@@ -219,11 +220,14 @@ class Session(QObject):
             (m for m in self.library().measurements if m.procedure == procedure), None
         )
 
-    def rename_custom(self, script: str, to: str) -> CustomInfo:
-        """One of the bench's own under another name (of its script), told
+    def rename_custom(
+        self, script: str, to: str, title: Optional[str] = None
+    ) -> CustomInfo:
+        """One of the bench's own under another name (of its script), and
+        another title when given (the first line of its docstring), told
         (custom_renamed); LabError when the daemon refuses."""
         was = self._script_file(script)
-        renamed = self.lab.call(RenameCustom(script=script, to=to))
+        renamed = self.lab.call(RenameCustom(script=script, to=to, title=title))
         self._library = None
         self.custom_renamed.emit(was, renamed)
         return renamed

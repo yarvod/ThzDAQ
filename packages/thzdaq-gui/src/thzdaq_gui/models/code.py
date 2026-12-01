@@ -95,6 +95,9 @@ class CodeModel(QObject):
         self.title = path.name
         self.script = self._library_name()
         self.watcher.addPath(str(path))
+        # The watcher tells changes after this only: its rename may have
+        # written the file already (another title)
+        self._file_changed(str(path))
 
     def _library_name(self) -> Optional[str]:
         """Its name in the bench's library, when it is one of its scripts."""
