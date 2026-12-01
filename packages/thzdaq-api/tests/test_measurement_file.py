@@ -11,6 +11,7 @@ from thzdaq_api.measurement_file import (
     INTERRUPTED,
     Column,
     Measurement,
+    measurement_path,
     read_measurement,
     record_line,
     records_path,
@@ -67,6 +68,10 @@ def test_reading_does_not_prevent_replacing_a_measurement(tmp_path):
 def test_the_records_file_lies_next_to_the_measurement(tmp_path):
     path = tmp_path / "2026-11-05" / "000007_monitor_values_vs_time.json"
     assert records_path(path) == path.with_name("000007_monitor_values_vs_time.jsonl")
+    assert measurement_path(path) == path
+    assert measurement_path(records_path(path)) == path
+    assert measurement_path(tmp_path / "notes.json") is None
+    assert measurement_path(tmp_path / "000007_monitor.py") is None
 
 
 def test_a_running_file_gets_its_records_from_the_records_file(tmp_path):

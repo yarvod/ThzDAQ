@@ -1,6 +1,8 @@
 """An image viewed large (ImageViewer) and what a chat opens as the person
 clicks it (Opener): an image in the viewer, a file in the system's
-application for it, the folder that holds a file.
+application for it, the folder that holds a file; a link the assistant
+wrote where its target belongs (links.py): a script in Editor, a
+measurement in Data, a file as above, a page in the browser.
 
 The viewer zooms with the wheel (around the pointer) and its buttons, fits
 the image to its window (and keeps it fitted as the window changes, until it
@@ -11,7 +13,7 @@ else 1:1. An image not decoded yet is decoded apart from the GUI thread."""
 
 import mimetypes
 from pathlib import Path
-from typing import Optional, Protocol
+from typing import Callable, Optional, Protocol
 
 from PySide6.QtCore import QSize, Qt, QUrl, Signal
 from PySide6.QtGui import (
@@ -39,8 +41,10 @@ from PySide6.QtWidgets import (
 )
 
 from thzdaq_gui import theme
+from thzdaq_gui.assistant.attachments import Attachment, AttachmentError, Kind
 from thzdaq_gui.decoding import UNREADABLE, decode, size_of
 from thzdaq_gui.folders import IMAGES, Folders
+from thzdaq_gui.links import target
 
 ZOOMS = (0.02, 32.0)  # the least and the most
 STEP = 1.25  # of a wheel's notch, of a button
@@ -280,10 +284,21 @@ class ImageViewer(QDialog):
 
 class Opener:
     """What a chat opens as the person clicks it; viewers are windows of
-    their own, over parent."""
+    their own, over parent. A link goes where its target belongs (as
+    links.Destinations): a script to edit(path, line) (Editor; line 0: none
+    named), a measurement's file to measurement(path) (Data), another file
+    or a page here; a relative path starts at base() (the workspace)."""
 
-    def __init__(self, folders: Folders, parent: QWidget):
-        self.folders, self.parent = folders, parent
+    def __init__(
+        self,
+        folders: Folders,
+        parent: QWidget,
+        base: Callable[[], Path],
+        edit: Callable[[Path, int], None],
+        measurement: Callable[[Path], None],
+    ):
+        self.folders, self.parent, self.base = folders, parent, base
+        self.to_editor, self.to_data = edit, measurement
 
     def view(self, shown: Viewable, image: Optional[QImage] = None) -> ImageViewer:
         """An image in the viewer; image: decoded already, when it is."""
@@ -302,6 +317,36 @@ class Opener:
         """The folder that holds a file."""
         if self._there(path):
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent)))
+
+    def follow(self, href: str) -> None:
+        """A link the assistant wrote, clicked."""
+        found = target(href, self.base())
+        if found is not None:
+            found.open(self)
+
+    # Where the targets of links go (links.Destinations)
+    def browse(self, url: str) -> None:
+        QDesktopServices.openUrl(QUrl(url))
+
+    def edit(self, path: Path, line: int) -> None:
+        if self._there(str(path)):
+            self.to_editor(path, line)
+
+    def measurement(self, path: Path) -> None:
+        if self._there(str(path)):
+            self.to_data(path)
+
+    def file(self, path: Path) -> None:
+        """An image in the viewer; another file, a folder, as the system
+        opens it."""
+        try:
+            found = Attachment.of_file(path)
+        except AttachmentError:  # gone, a folder, an image too large to view
+            found = None
+        if found is not None and found.kind is Kind.IMAGE:
+            self.view(found)
+        else:
+            self.open(str(path))
 
     def _there(self, path: str) -> bool:
         if Path(path).exists():

@@ -210,6 +210,8 @@ class MainWindow(QMainWindow):
         session.station_changed.connect(self.on_station_changed)
         self.dataWidget.plot_requested.connect(self.graphs.plot)
         self.dataWidget.script_requested.connect(self.code.open_text)
+        self.assistantWidget.place_requested.connect(self.open_place)
+        self.assistantWidget.measurement_requested.connect(self.show_measurement)
         session.procedures_changed.connect(self.on_procedures_changed)
         self.show_station()
 
@@ -404,8 +406,15 @@ class MainWindow(QMainWindow):
         run.start()
 
     def open_place(self, file: Path, line: int) -> None:
-        """A place of a traceback in a console: its file in Editor."""
+        """A place of a traceback in a console, a script a link of the
+        assistant names: its file in Editor, at the line (0: none)."""
         self.code.open_place(file, line)
+
+    def show_measurement(self, path: Path) -> None:
+        """A measurement's file a link of the assistant names: chosen in
+        Data, on its graphs."""
+        self.docks.show(DATA)
+        self.dataWidget.show_file(path)
 
     def show_dock(self, name: str) -> None:
         """In front of the user, wherever it is."""

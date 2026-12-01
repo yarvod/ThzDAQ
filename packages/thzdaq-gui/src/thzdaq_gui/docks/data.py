@@ -2,8 +2,9 @@
 
 Every measurement is saved to data/<date>/ of its workspace as it runs; here
 it can be commented, plotted again or saved elsewhere as JSON. Measurements
-of other workspaces show on asking (Others). The file dialogs start in the
-folder used last (Session.folders).
+of other workspaces show on asking (Others). A file opened (by its dialog,
+by a link the assistant wrote) is chosen and plotted. The file dialogs start
+in the folder used last (Session.folders).
 """
 
 import json
@@ -136,12 +137,28 @@ class DataWidget(QWidget):
             self, MEASUREMENTS, "Open measurements", "Measurements (*.json)"
         )
         for path in paths:
-            try:
-                measurement = self.model.open(path)
-            except ValueError as e:
-                QMessageBox.warning(self, "Open measurement", str(e))
-                continue
-            self.plot_requested.emit(measurement)
+            self.show_file(path)
+
+    def show_file(self, path) -> None:
+        """A measurement's file, listed (once), chosen and on its graphs; a
+        file that is not one is told."""
+        try:
+            measurement = self.model.open(path)
+        except ValueError as e:
+            QMessageBox.warning(self, "Open measurement", str(e))
+            return
+        self.choose(measurement)
+        self.plot_requested.emit(measurement)
+
+    def choose(self, measurement) -> None:
+        """Its row chosen and in sight; one of another workspace shows those
+        of the others too."""
+        row = next(r for r, item in enumerate(self.model.items) if item is measurement)
+        if not self.model.here(row):
+            self.othersButton.setChecked(True)
+        shown = self.shown.mapFromSource(self.model.index(row, 0))
+        self.table.selectRow(shown.row())
+        self.table.scrollTo(shown)
 
     def plot_selected(self) -> None:
         for measurement in self.selected():

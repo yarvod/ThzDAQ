@@ -70,6 +70,7 @@ PLOTS = "plots"
 SCRIPT = "script"
 
 
+SUFFIX = ".json"  # of a measurement's file
 # The records of a running measurement, next to its file: one line each
 RECORDS_SUFFIX = ".jsonl"
 TABLE = "table"
@@ -380,6 +381,16 @@ def records_path(path: PathLike) -> Path:
     """Where a running measurement appends its records: 000042_monitor_values_vs_time.jsonl
     next to 000042_monitor_values_vs_time.json."""
     return Path(path).with_suffix(RECORDS_SUFFIX)
+
+
+def measurement_path(path: PathLike) -> Optional[Path]:
+    """The measurement file path is, or whose records it holds, by the names
+    the store gives them: 000042_monitor_values_vs_time.json for itself and
+    for 000042_monitor_values_vs_time.jsonl; None for a file named otherwise."""
+    path = Path(path)
+    if file_id(path) is None or path.suffix.lower() not in (SUFFIX, RECORDS_SUFFIX):
+        return None
+    return path.with_suffix(SUFFIX)
 
 
 def record_line(table: str, record: Mapping[str, Any]) -> str:

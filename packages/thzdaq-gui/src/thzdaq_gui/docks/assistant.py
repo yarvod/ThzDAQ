@@ -16,7 +16,11 @@ what is sent joins at its next step. Showing a mode gets its chat ready
 (Codex starts in the background). An image the assistant shows fits the
 chat's width; a click views it large (image_viewer.py), as it does an image
 attached; a file attached opens in its application, and its menu shows its
-folder. A view of AssistantModel, of the mode it shows."""
+folder. A link in an answer leaves it as it is and opens what it names
+(Opener.follow): a script in Editor at its line, a measurement in Data, both
+asked of the window (place_requested, measurement_requested); another file
+as the system opens it, a page in the browser. A view of AssistantModel, of
+the mode it shows."""
 
 import json
 from typing import Any, Callable, Dict, List, Optional
@@ -250,9 +254,11 @@ class Bubble(QFrame):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 4, 8, 4)
         layout.setSpacing(4)
-        self.label = (
-            MessageView(markdown=True) if item.kind is Kind.ANSWER else FoldedText()
-        )
+        if item.kind is Kind.ANSWER:
+            self.label = MessageView(markdown=True)
+            self.label.link_activated.connect(opener.follow)
+        else:
+            self.label = FoldedText()
         if item.kind is Kind.NOTE:
             self.label.set_color(theme.MUTED)
         layout.addWidget(self.label)
@@ -344,11 +350,21 @@ def item_widget(item: Item, answer: Callable[[str], None], opener: Opener) -> QW
 
 
 class AssistantWidget(QWidget):
+    place_requested = Signal(object, int)  # a script a link names (Path), its line
+    measurement_requested = Signal(object)  # a measurement's file a link names (Path)
+
     def __init__(self, model: AssistantModel, parent=None):
         super().__init__(parent)
         self.model = model
         self.attached: List[Attachment] = []  # for the next message
-        self.opener = Opener(model.session.folders, self)  # images, files
+        # Images, files, links: a relative path in a link starts at the workspace
+        self.opener = Opener(
+            model.session.folders,
+            self,
+            lambda: model.session.workspace.folder,
+            self.place_requested.emit,
+            self.measurement_requested.emit,
+        )
 
         # On top: the modes on the left, the chat's actions on the right
         self.modeTabs = QTabBar()

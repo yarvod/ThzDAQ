@@ -337,7 +337,7 @@ def test_chips_open_an_image_in_the_viewer_and_a_file_in_its_application(
     from thzdaq_gui.image_viewer import SHOW_IN_FOLDER, ImageViewer, Opener
 
     parent = QWidget()
-    opener = Opener(folders, parent)
+    opener = Opener(folders, parent, lambda: tmp_path, lambda *_: None, lambda _: None)
     picture_file = tmp_path / "plot.png"
     picture_file.write_bytes(png(30, 20))
     pasted = chip(Attachment.image(png(30, 20)), opener)

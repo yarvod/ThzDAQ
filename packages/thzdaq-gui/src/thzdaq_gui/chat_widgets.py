@@ -12,13 +12,25 @@ choices (Row) or a row of them (Segments).
 
 A message the model writes grows piece by piece: MessageView adds what came
 to what it shows rather than showing it all anew, so an answer costs the
-window as much as its letters, not their square."""
+window as much as its letters, not their square. A link in it never changes
+what it shows: a click tells its href (link_activated), whoever shows the
+message opens it (links.py)."""
 
 import math
 import re
 from typing import Callable, Dict, List, Optional, Protocol, Sequence, Tuple
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import (
+    QEvent,
+    QPoint,
+    QPointF,
+    QRect,
+    QRectF,
+    QSize,
+    Qt,
+    QUrl,
+    Signal,
+)
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -53,6 +65,7 @@ from PySide6.QtWidgets import (
 
 from thzdaq_gui import theme
 from thzdaq_gui.decoding import UNREADABLE, decode, size_of
+from thzdaq_gui.links import escaped
 
 MIN_WIDTH = 60  # what a message asks of the dock's width at least
 THUMB = 48  # the side of an image's thumbnail
@@ -63,6 +76,7 @@ LIST_START = "-*+0123456789"  # what a line still being written may make a list 
 # Merges into the block before what is inserted, then goes: see _insert
 PLACEHOLDER = "x"
 FOLDED_LINES, FOLDED_LETTERS = 12, 1200  # what a folded text shows at most
+LINK = "link:"  # a link's text holds a key of its href: see _formats
 MORE, LESS = "Show more", "Show less"
 
 
@@ -113,7 +127,13 @@ class MessageView(QTextBrowser):
     Text that goes on from what is shown is added: plain text by its new
     letters; Markdown by its blocks that will not change any more (settled),
     put in once, and the rest after them (the tail), put in anew each time.
-    What was shown stays, a selection in it too."""
+    What was shown stays, a selection in it too.
+
+    A link clicked tells its href as the text wrote it (link_activated) and
+    the message stays: a browser of Qt would show the file a path names in
+    its place, or nothing."""
+
+    link_activated = Signal(str)  # the href of a link clicked
 
     def __init__(self, markdown: bool = True, mono: bool = False, parent=None):
         super().__init__(parent)
@@ -121,7 +141,9 @@ class MessageView(QTextBrowser):
         self._shown = ""  # the text shown
         self._settled = 0  # letters of it shown for good (Markdown)
         self._tail_at = 0  # where their blocks end in the document
-        self.setOpenExternalLinks(True)
+        self._links: Dict[str, str] = {}  # the href of a link, by its key
+        self.setOpenLinks(False)
+        self.anchorClicked.connect(self._clicked)
         self.setFrameShape(QFrame.NoFrame)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -208,6 +230,7 @@ class MessageView(QTextBrowser):
         lose its own. So a placeholder letter comes first, as a paragraph of
         its own: it merges into the last block shown, and then goes."""
         at = cursor.position()
+        markdown = escaped(markdown)
         if at == 0:
             self.document().setMarkdown(markdown)
         else:
@@ -216,14 +239,16 @@ class MessageView(QTextBrowser):
             cursor.setPosition(at)
             cursor.deleteChar()
             cursor.setPosition(end - len(PLACEHOLDER))
-        self._code_blocks(at)
+        self._formats(at)
         cursor.movePosition(QTextCursor.End)
 
-    def _code_blocks(self, start: int) -> None:
-        """Code wraps as the words do, on a darker ground, in the system's
-        fixed font: Qt's Markdown keeps its lines whole, which would widen the
-        chat, and takes a fixed font of its own. From the block at start on:
-        those before it are done."""
+    def _formats(self, start: int) -> None:
+        """From the block at start on (those before it are done): code wraps
+        as the words do, on a darker ground, in the system's fixed font: Qt's
+        Markdown keeps its lines whole, which would widen the chat, and takes
+        a fixed font of its own. A link holds a key of its href (_key): Qt
+        tells a click as a URL, which reads a Windows path's drive as its
+        scheme and encodes its backslashes."""
         cursor = QTextCursor(self.document())
         family = QFontDatabase.systemFont(QFontDatabase.FixedFont).family()
         block = self.document().findBlock(start)
@@ -232,8 +257,12 @@ class MessageView(QTextBrowser):
             while not fragments.atEnd():
                 fragment = fragments.fragment()
                 found = fragment.charFormat()
-                if found.fontFixedPitch():
+                fixed, link = found.fontFixedPitch(), found.isAnchor()
+                if fixed:
                     found.setFontFamilies([family])
+                if link:
+                    found.setAnchorHref(self._key(found.anchorHref()))
+                if fixed or link:
                     cursor.setPosition(fragment.position())
                     cursor.setPosition(
                         fragment.position() + fragment.length(),
@@ -252,6 +281,22 @@ class MessageView(QTextBrowser):
                 cursor.setPosition(block.position())
                 cursor.setBlockFormat(found)
             block = block.next()
+
+    def _key(self, href: str) -> str:
+        """The key a link holds for href, the same for the same href; a key
+        given before, as it is (its block formatted again)."""
+        if href in self._links:
+            return href
+        key = next((k for k, h in self._links.items() if h == href), None)
+        if key is None:
+            key = f"{LINK}{len(self._links)}"
+            self._links[key] = href
+        return key
+
+    def _clicked(self, url: QUrl) -> None:
+        href = self._links.get(url.toString())
+        if href is not None:
+            self.link_activated.emit(href)
 
     def _fit(self, *_) -> None:
         height = math.ceil(self.document().size().height()) + 2 * self.frameWidth()
