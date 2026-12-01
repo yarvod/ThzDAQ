@@ -21,6 +21,7 @@ from typing import (
 from thzdaq_instruments import default_registry
 from thzdaq_instruments.actions import Action
 from thzdaq_instruments.capabilities import (
+    LinearStage,
     OutputProtection,
     RawCommands,
     capabilities_of,
@@ -197,6 +198,10 @@ class Station:
                 # A simulated detector sees the simulated load of this bench:
                 # hot/cold give a receiver's Y, not the drift of two sweeps
                 instrument.load_position = self._simulated_load
+            if simulate and hasattr(instrument, "stage_position"):
+                # A simulated lock-in sees the interferogram as the simulated
+                # stage of this bench moves the mirror
+                instrument.stage_position = self._simulated_stage
             if self.on_open is not None:
                 self.on_open(instrument_id, spec.driver, instrument)
             self._instruments[instrument_id] = instrument
@@ -226,6 +231,13 @@ class Station:
         for instrument_id, instrument in list(self._instruments.items()):
             if self.simulated(instrument_id) and hasattr(instrument, "load_state"):
                 return instrument.load_state()
+        return None
+
+    def _simulated_stage(self) -> Optional[float]:
+        """Where the open simulated stage is, m; None when none is open."""
+        for instrument_id, instrument in list(self._instruments.items()):
+            if self.simulated(instrument_id) and isinstance(instrument, LinearStage):
+                return instrument.get_position()
         return None
 
     @staticmethod

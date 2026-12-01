@@ -320,6 +320,7 @@ def test_all_registered_procedures_have_valid_defaults():
         "if.noise_temperature_vs_frequency", "if.power_vs_frequency",
         "two_sb.if_balance", "two_sb.lo_rf_balance", "two_sb.sideband_ratio",
         "two_sb.noise_temperature", "two_sb.bias_optimization",
+        "fts.signal_vs_position",
     ]:  # fmt: skip
         procedure = get_procedure(name)()
         procedure.validate()

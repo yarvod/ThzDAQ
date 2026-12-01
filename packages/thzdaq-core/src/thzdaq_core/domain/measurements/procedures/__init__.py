@@ -1,6 +1,7 @@
 """Built-in procedures. BUILTIN is the list the catalog offers (catalog.py): a new
 procedure is added here, explicitly."""
 
+from thzdaq_core.domain.measurements.procedures.fts import FtsScan
 from thzdaq_core.domain.measurements.procedures.grid import GridCurrentAngle
 from thzdaq_core.domain.measurements.procedures.if_noise import IFNoise, PowerIF
 from thzdaq_core.domain.measurements.procedures.iv_curve import FastIVCurve, IVCurve
@@ -21,6 +22,7 @@ BUILTIN = (
     CLCurve,
     Demagnetize,
     FastIVCurve,
+    FtsScan,
     GridCurrentAngle,
     IFNoise,
     IVCurve,

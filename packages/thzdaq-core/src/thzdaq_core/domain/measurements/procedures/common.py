@@ -48,6 +48,8 @@ class Group:
     VNA = "VNA"
     HOT_COLD = "Hot/cold"
     GRID = "Grid"
+    STAGE = "Stage"
+    SPECTRUM = "Spectrum"
     TIMING = "Timing"
 
 

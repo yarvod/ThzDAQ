@@ -12,6 +12,7 @@ from typing import Any, Iterable, List, Optional, Tuple
 SIS = "sis"
 IF = "if"
 TWO_SB = "two_sb"
+FTS = "fts"  # a Fourier transform spectrometer: a mirror on a stage, a lock-in
 MONITOR = "monitor"
 
 # "<group>.<what is measured>_vs_<what is changed>"
@@ -32,6 +33,7 @@ TWO_SB_LO_RF_BALANCE = f"{TWO_SB}.lo_rf_balance"
 TWO_SB_SIDEBAND_RATIO = f"{TWO_SB}.sideband_ratio"
 TWO_SB_NOISE_TEMPERATURE = f"{TWO_SB}.noise_temperature"
 TWO_SB_BIAS_OPTIMIZATION = f"{TWO_SB}.bias_optimization"
+FTS_SIGNAL_VS_POSITION = f"{FTS}.signal_vs_position"
 MONITOR_VALUES_VS_TIME = f"{MONITOR}.values_vs_time"
 
 # Names procedures had before (old -> current): files measured then, saved

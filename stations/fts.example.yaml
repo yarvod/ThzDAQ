@@ -1,0 +1,25 @@
+# Fourier transform spectrometer bench: the mirror on a Standa stage, the detector
+# behind an SR830 lock-in. Copy to stations/<name>.yaml and adjust, or edit it in Setup.
+# Check without hardware:  uv run thzdaq-station check stations/fts.example.yaml --simulate
+#
+# Measure with fts.signal_vs_position (FTS interferogram): set the stage's zero at
+# zero path difference first, in its dock.
+version: 2
+name: fts
+description: Fourier transform spectrometer
+instruments:
+  stage_1:
+    driver: standa.ximc
+    title: Mirror stage
+    # The 8SMC controller's virtual COM port (on macOS / Linux: /dev/tty.usbmodem…)
+    connection: {kind: serial, serial_port: COM4}
+    # The libximc SDK of this computer (its ximc folder): not part of ThzDAQ.
+    # A step of the stage moves the mirror 2.5 µm
+    options: {ximc: C:/Standa/libximc/ximc, step_size: 2.5e-06}
+    # 1000 and 500 full steps per second (squared), written as it opens; the
+    # simulator moves so too
+    settings: {speed: 0.0025, acceleration: 0.00125}
+  lock_in_1:
+    driver: srs.sr830
+    title: SR830 lock-in
+    connection: {kind: prologix, host: 169.254.156.103, gpib: 8}
