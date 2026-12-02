@@ -12,6 +12,18 @@ sys.path.insert(0, str(Path(__file__).parent))  # served
 from served import PROFILE, Served  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def daemons(tmp_path, monkeypatch):
+    """A process a test starts (a script the served daemon starts) finds
+    its daemon by the environment: in a folder of the test, never a daemon of
+    this machine, a person's bench; none is started there unless the test
+    starts it."""
+    from thzdaq_api.host import DIR_ENV, NO_AUTOSTART_ENV
+
+    monkeypatch.setenv(DIR_ENV, str(tmp_path / "daemons"))
+    monkeypatch.setenv(NO_AUTOSTART_ENV, "1")
+
+
 @pytest.fixture
 def served(tmp_path):
     served = Served(tmp_path)
@@ -60,7 +72,8 @@ def lab_as(served):
 @pytest.fixture
 def home(tmp_path, monkeypatch):
     """A daemon's folder with the example profile; its files live there too,
-    apart from any daemon of the machine, and its daemons end with the test."""
+    apart from any daemon of the machine, a client started there starts one,
+    and its daemons end with the test."""
     from thzdaq_api.host import NO_AUTOSTART_ENV, kill
 
     monkeypatch.setenv("THZDAQ_DAEMON_DIR", str(tmp_path))

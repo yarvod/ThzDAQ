@@ -10,6 +10,18 @@ sys.path.insert(0, str(Path(__file__).parent))  # lab_helpers
 PROFILE = Path(__file__).parents[3] / "stations" / "2sb.example.yaml"
 
 
+@pytest.fixture(autouse=True)
+def daemons(tmp_path, monkeypatch):
+    """A process a test starts (a script of the library, thzdaq script start) finds
+    its daemon by the environment: in a folder of the test, never a daemon of
+    this machine, a person's bench; none is started there unless the test
+    starts it."""
+    from thzdaq_api.host import DIR_ENV, NO_AUTOSTART_ENV
+
+    monkeypatch.setenv(DIR_ENV, str(tmp_path / "daemons"))
+    monkeypatch.setenv(NO_AUTOSTART_ENV, "1")
+
+
 @pytest.fixture
 def lab(tmp_path):
     """The use cases of the simulated example bench (a copy of its profile),
