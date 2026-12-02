@@ -1,6 +1,6 @@
 [project]
 name = "thzdaq-daemon"
-version = "0.0.6b11"
+version = "0.0.6b12"
 description = "ThzDAQ bench daemon: holds the instruments and serves the thzdaq-api contract"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -18,9 +18,9 @@ classifiers = [
 ]
 dependencies = [
     "psutil>=5.9",
-    "thzdaq-api==0.0.6b11",
-    "thzdaq-core==0.0.6b11",
-    "thzdaq-instruments[visa]==0.0.6b11",
+    "thzdaq-api==0.0.6b12",
+    "thzdaq-core==0.0.6b12",
+    "thzdaq-instruments[visa]==0.0.6b12",
 ]
 
 [project.urls]
